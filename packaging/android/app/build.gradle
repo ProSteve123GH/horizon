@@ -20,11 +20,12 @@ def releaseKeystore = file(keySetting('ANDROID_RELEASE_KEYSTORE', '../../../.loc
 
 android {
     namespace 'dev.horizon.android'
-    // API 37 ships as a minor-versioned platform (android-37.0): name the minor level,
+    // API 37 ships as a minor-versioned platform (android-37.2): name the minor level,
     // or AGP looks for a platform directory named android-37 that sdkmanager never makes.
+    // The Compose 1.13 artifacts need API 37.1 or later, so this uses 37.2.
     compileSdk {
         version = release(37) {
-            it.minorApiLevel = 0
+            it.minorApiLevel = 2
         }
     }
 
@@ -104,6 +105,8 @@ dependencies {
     implementation libs.lifecycle.runtime.compose
     implementation libs.lifecycle.viewmodel.compose
     implementation libs.core.ktx
+    implementation libs.kotlinx.coroutines.android
+    implementation libs.androidx.documentfile
 
     implementation project(':core')
     implementation project(':designsystem')

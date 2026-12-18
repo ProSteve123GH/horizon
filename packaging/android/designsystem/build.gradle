@@ -6,11 +6,12 @@ plugins {
 
 android {
     namespace 'dev.horizon.android.designsystem'
-    // API 37 ships as a minor-versioned platform (android-37.0): name the minor level,
+    // API 37 ships as a minor-versioned platform (android-37.2): name the minor level,
     // or AGP looks for a platform directory named android-37 that sdkmanager never makes.
+    // The Compose 1.13 artifacts need API 37.1 or later, so this uses 37.2.
     compileSdk {
         version = release(37) {
-            it.minorApiLevel = 0
+            it.minorApiLevel = 2
         }
     }
 
