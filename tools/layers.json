@@ -45,6 +45,7 @@
     "horizon-guest-stack": "engine",
     "horizon-world": "engine",
     "cargo-horizon-mod": "tool",
+    "horizon-android": "platform",
     "horizon-anticheat": "platform",
     "horizon-antidupe": "platform",
     "horizon-chat-filter": "platform",
