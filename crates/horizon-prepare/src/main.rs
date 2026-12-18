@@ -21,6 +21,7 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
        horizon-prepare --check [--root PATH] [--output PATH]
        horizon-prepare --launch-api [--root PATH]
        horizon-prepare compile-exporters [--root PATH]
+       horizon-prepare install --minecraft-dir PATH --engine-data PATH --output PATH [--extras] [--check]
        horizon-prepare sounds [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare panorama [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
        horizon-prepare fonts [--minecraft-dir PATH] [--version-json PATH] [--assets-dir PATH] [--root PATH] [--output PATH]
@@ -41,6 +42,10 @@ Usage: horizon-prepare [--prepare] [--server-jar PATH] [--minecraft-dir PATH] [-
   --assets-dir PATH     The asset store, with indexes/ and objects/
                         (each of these four replaces what --minecraft-dir would give; an earlier
                         import beside --root that is still verified is reused instead)
+  --engine-data PATH    install: the engine-data.zip baked into the app: the exporters' output
+                        and the manifest
+  --extras              install: also copy the sounds, panorama, fonts, languages and built-in
+                        packs from the asset store
   --java-home PATH      A Java runtime of the pinned version that your launcher manages, tried
                         after JAVA_HOME and the PATH, before the official launcher's runtimes
   --root PATH           The Horizon folder to prepare (default: the folder this program is
@@ -75,6 +80,12 @@ Full preparation also imports all four after extracting the client JAR's placeho
 horizon-prepare sounds copies the pinned version's sounds (about 380 MB) from the official
 launcher's asset store into the same folder, checking every file. It is optional: without it the
 game is silent. Nothing is downloaded; it needs the version played once from the official launcher.
+
+horizon-prepare install assembles the resources bundle on the device without Java: it unpacks
+engine-data.zip into the output, checks the client jar, asset index and objects against
+research-lock.json, extracts the jar's assets and data, writes the world generator's bundle,
+copies the extras with --extras, and verifies the manifest and its stamp. --check also fails
+unless the bundle is complete. The Android launcher runs the same function.
 ";
 
 /// The folder with research-lock.json: beside the executable in a release folder, else the
@@ -107,13 +118,24 @@ fn main() -> ExitCode {
     let mut complete = false;
     let mut json = false;
     let mut launch_api = false;
+    let mut engine_data: Option<PathBuf> = None;
+    let mut extras = false;
     let mut args = std::env::args_os().skip(1).peekable();
-    let assets = args.next_if(|a| {
+    let command = args.next_if(|a| {
         matches!(
             a.to_str(),
-            Some("sounds" | "panorama" | "fonts" | "packs" | "languages" | "compile-exporters")
+            Some(
+                "sounds"
+                    | "panorama"
+                    | "fonts"
+                    | "packs"
+                    | "languages"
+                    | "compile-exporters"
+                    | "install"
+            )
         )
     });
+    let install = command.as_deref().and_then(|c| c.to_str()) == Some("install");
     while let Some(arg) = args.next() {
         let text = arg.to_string_lossy().into_owned();
         let (flag, inline) = match text.split_once('=') {
@@ -132,7 +154,7 @@ fn main() -> ExitCode {
             }
         };
         let parsed = match flag.as_str() {
-            "--prepare" | "--server-jar" | "--check" if assets.is_some() => {
+            "--prepare" | "--server-jar" | "--check" if command.is_some() && !install => {
                 Err(format!("{flag} is for preparing, not for asset copying"))
             }
             "--prepare" if inline.is_none() => {
@@ -151,13 +173,20 @@ fn main() -> ExitCode {
             }
             "--assets-dir" => value("--assets-dir").map(|v| options.inputs.assets_dir = Some(v)),
             "--java-home" => value("--java-home").map(|v| options.java_home = Some(v)),
+            "--engine-data" if install => value("--engine-data").map(|v| engine_data = Some(v)),
+            "--engine-data" => Err("--engine-data is for install".into()),
+            "--extras" if inline.is_none() && install => {
+                extras = true;
+                Ok(())
+            }
+            "--extras" => Err("--extras is for install".into()),
             "--root" => value("--root").map(|v| root = Some(v)),
             "--output" => value("--output").map(|v| options.output = Some(v)),
             "--check" if inline.is_none() => {
                 check = true;
                 Ok(())
             }
-            "--complete" if inline.is_none() && assets.is_none() => {
+            "--complete" if inline.is_none() && command.is_none() => {
                 complete = true;
                 Ok(())
             }
@@ -207,7 +236,7 @@ fn main() -> ExitCode {
             }
         };
     }
-    if check {
+    if check && !install {
         if options.import || options.server_jar.is_some() {
             eprintln!(
                 "horizon-prepare: error: --check prepares nothing; leave out --prepare and --server-jar"
@@ -221,6 +250,32 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
         return check_resources(&options);
+    }
+    if install
+        && (options.minecraft_dir.is_none()
+            || engine_data.is_none()
+            || options.output.is_none())
+    {
+        eprintln!(
+            "horizon-prepare: error: install needs --minecraft-dir, --engine-data and --output"
+        );
+        return ExitCode::from(2);
+    }
+    if install {
+        let unsupported = options.import
+            || options.server_jar.is_some()
+            || options.java_home.is_some()
+            || options.inputs.prism_dir.is_some()
+            || options.inputs.version_json.is_some()
+            || options.inputs.client_jar.is_some()
+            || options.inputs.libraries_dir.is_some()
+            || options.inputs.assets_dir.is_some();
+        if unsupported {
+            eprintln!(
+                "horizon-prepare: error: install takes --minecraft-dir, --engine-data, --output, --extras and --check"
+            );
+            return ExitCode::from(2);
+        }
     }
     let print = |line: &str| {
         let mut out = std::io::stdout().lock();
@@ -238,9 +293,15 @@ fn main() -> ExitCode {
             print(&fraction_line(fraction * scale));
         }
     };
-    let result = match assets.as_deref().and_then(|a| a.to_str()) {
+    let result = match command.as_deref().and_then(|a| a.to_str()) {
         Some("compile-exporters") => horizon_prepare::compile_exporters(&options, &log)
             .inspect(|dir| log(&dir.display().to_string())),
+        Some("install") => engine_data
+            .clone()
+            .ok_or_else(|| "install needs --engine-data".to_string())
+            .and_then(|engine_data| {
+                install_resources(&options, engine_data, extras, check, &log, &progress)
+            }),
         Some(kind @ ("sounds" | "panorama" | "fonts" | "packs" | "languages")) => {
             horizon_prepare::add_assets(
                 kind,
@@ -260,8 +321,8 @@ fn main() -> ExitCode {
     };
     match result {
         Ok(_) => {
-            // A plain preparation reported its 1 already.
-            if json && (complete || assets.is_some()) {
+            // A plain preparation and an install reported their 1 already.
+            if json && !install && (complete || command.is_some()) {
                 print(&fraction_line(1.0));
             }
             ExitCode::SUCCESS
@@ -293,6 +354,43 @@ fn complete_resources(
     let lacking = horizon_prepare::check(&options.root, &resources)?;
     if lacking.is_empty() {
         return Ok(resources);
+    }
+    for line in &lacking {
+        log(line);
+    }
+    Err(format!(
+        "the resources are not complete: {}",
+        lacking.join("; ")
+    ))
+}
+
+/// `install`: assembles the bundle on the device; with `check`, also fails unless it is complete.
+fn install_resources(
+    options: &horizon_prepare::Options,
+    engine_data: PathBuf,
+    extras: bool,
+    check: bool,
+    log: horizon_prepare::Log,
+    progress: horizon_prepare::Progress,
+) -> Result<PathBuf, String> {
+    let install = horizon_prepare::InstallOptions {
+        root: options.root.clone(),
+        minecraft_dir: options
+            .minecraft_dir
+            .clone()
+            .ok_or("install needs --minecraft-dir")?,
+        engine_data,
+        output: options.output.clone().ok_or("install needs --output")?,
+        extras,
+    };
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let output = horizon_prepare::install(&install, log, progress, &cancel)?;
+    if !check {
+        return Ok(output);
+    }
+    let lacking = horizon_prepare::check(&options.root, &output)?;
+    if lacking.is_empty() {
+        return Ok(output);
     }
     for line in &lacking {
         log(line);

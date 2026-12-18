@@ -14,6 +14,7 @@ pub mod artifacts;
 mod check;
 pub mod exporters;
 mod files;
+mod install;
 mod inventory;
 pub mod java;
 pub mod launch_api;
@@ -25,6 +26,7 @@ mod worker;
 
 pub use check::{check, missing_extras, STAMP};
 pub use files::clone_or_copy;
+pub use install::{install, InstallOptions};
 pub use sounds::{add_assets, fonts, languages, packs, panorama, sounds, BUILT_IN_PACKS};
 
 use pyjson::Value;
@@ -32,6 +34,7 @@ use sha2::Digest;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -40,6 +43,9 @@ pub type Log<'a> = &'a dyn Fn(&str);
 
 /// Where the fraction done goes (`--progress json`), from 0 to 1.
 pub type Progress<'a> = &'a dyn Fn(f32);
+
+/// What a cancelled preparation or install returns.
+pub const CANCELLED: &str = "Cancelled";
 
 /// The stages of `steps`, each opened by `Run::stage`: what the fraction counts.
 const STAGES: u32 = 19;
@@ -1245,26 +1251,16 @@ fn steps(
     // the vanilla pack's icon (`pack.png`) for the pack screen.
     let files: pool::Lane<Entries> = Box::new(|| {
         run.stage();
-        (run.log)("Copying the client's assets and data");
-        let started = Instant::now();
-        let mut indexed = sounds::Assets::load(repo, Some(root), minecraft, &run.inputs, run.log);
-        let (version, count) = extract_client_resources(&run.client, root, indexed.as_mut().ok())?;
-        sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), run.log);
-        (run.log)(&format!(
-            "Copied the client's assets and data{}",
-            took(started)
-        ));
-        worldgen_bundles(run)?;
-        Ok(vec![
-            (
-                "data_version",
-                version
-                    .get("world_version")
-                    .cloned()
-                    .ok_or("version.json has no world_version")?,
-            ),
-            ("resource_files", Value::Int(count.to_string())),
-        ])
+        copy_client_resources(
+            &run.client,
+            &run.server,
+            root,
+            repo,
+            minecraft,
+            &run.inputs,
+            run.log,
+            None,
+        )
     });
 
     let mut lanes = vec![server, client, reports, files];
@@ -1292,9 +1288,7 @@ fn steps(
         ))
     };
     run.stage();
-    let mut manifest = vec![("schema".to_string(), Value::Int(SCHEMA.to_string()))];
-    manifest.extend(run.origin.as_object().unwrap().iter().cloned());
-    manifest.extend([
+    let fields = vec![
         ("health_exporters_sha256".into(), health_sources),
         ("health_files_sha256".into(), file_hashes(&health_files)?),
         ("motion_exporters_sha256".into(), motion_sources),
@@ -1350,20 +1344,31 @@ fn steps(
             run.file_hash("block-tags.json")?,
         ),
         ("resource_files".into(), entry("resource_files")),
-    ]);
+    ];
     write_json(
         &root.join("horizon-resources.json"),
-        &Value::Object(manifest),
+        &manifest_document(&run.origin, fields),
     )
+}
+
+/// `horizon-resources.json`'s contents: the schema, `origin`'s pins, then the fields the steps
+/// worked out.
+fn manifest_document(origin: &Value, fields: Vec<(String, Value)>) -> Value {
+    let mut manifest = vec![("schema".to_string(), Value::Int(SCHEMA.to_string()))];
+    manifest.extend(origin.as_object().unwrap().iter().cloned());
+    manifest.extend(fields);
+    Value::Object(manifest)
 }
 
 /// Check existing JAR assets by their ZIP size/CRC without inflating every member again.
 /// Indexed panorama/font/language replacements have stronger SHA-1 checks and take precedence.
-/// The members are checked and written on several threads, each with the jar open.
+/// The members are checked and written on several threads, each with the jar open; `cancel`
+/// stops it between files.
 fn extract_client_resources(
     jar: &Path,
     root: &Path,
     mut indexed: Option<&mut sounds::Assets>,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(Value, usize), String> {
     let mut client = open_zip(jar)?;
     let version = pyjson::loads(&zip_text(&mut client, "version.json")?)?;
@@ -1396,11 +1401,48 @@ fn extract_client_resources(
         // A clone shares the jar's parsed member list and reads at its own offset.
         let mut client = client.clone();
         for (name, target) in group {
+            if cancel.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
+                return Err(CANCELLED.into());
+            }
             extract_member(&mut client, name, target)?;
         }
         Ok(())
     })?;
     Ok((version, count))
+}
+
+/// Copies the client jar's assets and data into `resources`, then writes the world generator's
+/// bundle: the JVM-free part of a preparation, shared by `prepare` and `install`. Returns the
+/// manifest entries the copy decides.
+#[allow(clippy::too_many_arguments)]
+fn copy_client_resources(
+    client: &Path,
+    server: &Path,
+    resources: &Path,
+    root: &Path,
+    minecraft: Option<&Path>,
+    inputs: &artifacts::Inputs,
+    log: Log,
+    cancel: Option<&AtomicBool>,
+) -> Result<Entries, String> {
+    log("Copying the client's assets and data");
+    let started = Instant::now();
+    let mut indexed = sounds::Assets::load(root, Some(resources), minecraft, inputs, log);
+    let (version, count) =
+        extract_client_resources(client, resources, indexed.as_mut().ok(), cancel)?;
+    sounds::optional_imports(indexed.as_mut().map_err(|e| e.as_str()), log);
+    log(&format!("Copied the client's assets and data{}", took(started)));
+    worldgen_bundles(client, server, resources, log)?;
+    Ok(vec![
+        (
+            "data_version",
+            version
+                .get("world_version")
+                .cloned()
+                .ok_or("version.json has no world_version")?,
+        ),
+        ("resource_files", Value::Int(count.to_string())),
+    ])
 }
 
 /// Writes one member unless its file already has the member's size and CRC.
@@ -1505,15 +1547,21 @@ const BLOCK_BEHAVIOR_FILES: [&str; 6] = [
 ];
 
 /// The chunk generator's resource bundle in `<resources>/worldgen` (see GeneratorData::load), from
-/// the jars: structure templates and the worldgen registries.
-fn worldgen_bundles(run: &Run) -> Result<(), String> {
-    (run.log)("Writing the world generator's bundle");
+/// the jars: structure templates and the worldgen registries. A device with one jar passes the
+/// client jar as both sides.
+fn worldgen_bundles(
+    client_jar: &Path,
+    server_jar: &Path,
+    resources: &Path,
+    log: Log,
+) -> Result<(), String> {
+    log("Writing the world generator's bundle");
     let started = Instant::now();
-    let out = run.resources.join("worldgen");
+    let out = resources.join("worldgen");
     mkdir(&out)?;
     // Structure templates: gzip NBT files under structure/<namespace>/<path>.nbt.
     let prefix = "data/minecraft/structure/";
-    let (server, client) = (open_zip(&run.server)?, open_zip(&run.client)?);
+    let (server, client) = (open_zip(server_jar)?, open_zip(client_jar)?);
     // zip_names gives each name once.
     let templates: Vec<String> = zip_names(&server)?
         .into_iter()
@@ -1537,10 +1585,7 @@ fn worldgen_bundles(run: &Run) -> Result<(), String> {
             &pyjson::dumps(&resources, &pyjson::COMPACT),
         )
     })?;
-    (run.log)(&format!(
-        "Wrote the world generator's bundle{}",
-        took(started)
-    ));
+    log(&format!("Wrote the world generator's bundle{}", took(started)));
     Ok(())
 }
 
@@ -1954,7 +1999,7 @@ mod tests {
         }
         archive.finish().unwrap();
         let root = dir.join("resources");
-        let (version, count) = extract_client_resources(&jar, &root, None).unwrap();
+        let (version, count) = extract_client_resources(&jar, &root, None, None).unwrap();
         assert_eq!(version.get("world_version"), Some(&Value::Int("1".into())));
         assert_eq!(count, 403);
         let resources = &members[1..members.len() - 1];
@@ -1977,7 +2022,7 @@ mod tests {
         let kept = root.join("assets/minecraft/textures/5.png");
         let before = fs::metadata(&kept).unwrap().modified().unwrap();
         assert_eq!(
-            extract_client_resources(&jar, &root, None).unwrap().1,
+            extract_client_resources(&jar, &root, None, None).unwrap().1,
             count
         );
         check();

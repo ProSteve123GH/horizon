@@ -60,7 +60,7 @@ fn launcher_assets(
 }
 
 /// Where the launcher's asset store keeps the object with this SHA-1.
-fn object_path(assets: &Path, checksum: &str) -> Result<PathBuf, String> {
+pub(crate) fn object_path(assets: &Path, checksum: &str) -> Result<PathBuf, String> {
     if checksum.len() != 40 || !checksum.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("Bad asset hash {checksum:?} in the asset index"));
     }
@@ -967,7 +967,7 @@ mod tests {
             )
             .unwrap();
             let (_, count) =
-                crate::extract_client_resources(&jar, &target, Some(&mut assets)).unwrap();
+                crate::extract_client_resources(&jar, &target, Some(&mut assets), None).unwrap();
             assert_eq!(count, 5);
             optional_imports(Ok(&mut assets), &|_| {});
             assert_eq!(fs::read(&face).unwrap(), PANORAMA[0].as_bytes());
