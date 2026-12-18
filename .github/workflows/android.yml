@@ -1,0 +1,84 @@
+name: android
+# The first step of the Android port: type-check the game for Android (aarch64) on a GitHub-hosted
+# runner. It builds no APK and runs nothing on a device. It is a workflow of its own because the
+# desktop `checks` workflow (ci.yml) targets the host operating systems, and an Android cross-check
+# needs the NDK toolchain instead.
+on:
+  push:
+    branches: [android]
+  pull_request:
+    branches: [android]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A new push to a pull request replaces its running check; a push to the branch waits its turn.
+  group: android-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  # Test runs never reach the telemetry server (docs/telemetry.md).
+  HORIZON_TELEMETRY_URL: "off"
+
+jobs:
+  check:
+    name: check (aarch64-linux-android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-11
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+      # GitHub's image ships several NDKs; use the one it marks as latest, or else the highest
+      # version installed. Cargo reaches the NDK's clang through the environment, not a wrapper.
+      - name: Configure the Android NDK toolchain
+        run: |
+          set -u
+          ndk="${ANDROID_NDK_LATEST_HOME:-}"
+          if [ -z "$ndk" ]; then
+            sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+            ndk=$(ls -d "$sdk"/ndk/*/ 2>/dev/null | sort -V | tail -n 1 || true)
+            ndk="${ndk%/}"
+          fi
+          if [ -z "$ndk" ] || [ ! -d "$ndk" ]; then
+            echo "::error::No Android NDK found (ANDROID_NDK_LATEST_HOME and ${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk)"
+            exit 1
+          fi
+          bin="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          if [ ! -d "$bin" ]; then
+            echo "::error::No NDK llvm prebuilt at $bin"
+            exit 1
+          fi
+          # 28 is the API level the port targets.
+          api=28
+          cc="$bin/aarch64-linux-android${api}-clang"
+          if [ ! -x "$cc" ]; then
+            echo "::error::$cc is missing or not executable"
+            exit 1
+          fi
+          {
+            echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$cc"
+            echo "CC_aarch64-linux-android=$cc"
+            echo "CXX_aarch64-linux-android=$bin/aarch64-linux-android${api}-clang++"
+            echo "AR_aarch64-linux-android=$bin/llvm-ar"
+            echo "RANLIB_aarch64-linux-android=$bin/llvm-ranlib"
+            echo "ANDROID_NDK_HOME=$ndk"
+          } >> "$GITHUB_ENV"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            android-check-${{ runner.os }}-
+      - name: Check the game for Android
+        run: cargo check --locked --target aarch64-linux-android -p horizon-game
