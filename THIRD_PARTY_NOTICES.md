@@ -124,6 +124,16 @@ The SPIR-V backend leaves out the counter and exit it adds to every loop (`force
 `back/bounded_loop.rs`, a module of Horizon's, proves that the loop ends by itself: a local integer
 counter that only the loop's own step changes, compared with a bound it cannot wrap past.
 
+## android-activity
+
+`third_party/android-activity` is
+[android-activity](https://github.com/rust-mobile/android-activity) 0.6.1 from the rust-mobile
+project, kept whole, with one local change documented in its `PATCHES.md`: the thread that runs
+`android_main` (and with it winit's event loop) is spawned with Horizon's guest stack size, 136 MiB
+(`horizon-guest-stack`'s `GUEST_STACK_BYTES + HOST_HEADROOM`), instead of Android's 2 MiB default.
+It is licensed under MIT or Apache-2.0; the source tree keeps its `LICENSE`, `LICENSE-MIT` and
+`LICENSE-APACHE` files.
+
 ## DirectX Shader Compiler
 
 The Windows x64 game folder holds `dxcompiler.dll`, Microsoft's DirectX Shader Compiler
