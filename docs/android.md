@@ -23,12 +23,12 @@ Already in the tree:
 
 This branch adds:
 
-- `.github/workflows/android.yml`: cross-checks the game for aarch64, builds the entry library and
-  assembles a debug APK (artifact `horizon-android-debug-apk`).
-- `crates/horizon-android`: the NativeActivity `cdylib`. `android_main` takes winit's `AndroidApp`,
-  points `--game-dir` and `--home` at the app's private folder and `--resources` at
-  `.local/horizon-client/26.3` under it, and runs `horizon_game::main_with` on the guest stack
-  (`horizon_game::run_main`).
+- `.github/workflows/android.yml`: cross-checks the game and the resource preparer for aarch64,
+  builds the entry library, runs `:core`'s JVM tests and assembles a debug APK (artifact
+  `horizon-android-debug-apk`); it also runs the host check and `horizon-client`'s tests.
+- `crates/horizon-android`: the NativeActivity `cdylib`. `android_main` reads the launcher's launch
+  request (below), falls back to the app's private folder when it is missing or invalid, and runs
+  `horizon_game::main_with` on the guest stack (`horizon_game::run_main`).
 - `horizon_client::entry::event_loop` (`entry.rs`): on Android the winit event loop is built from the
   `AndroidApp` handle `android_main` passed (`set_android_app`).
 - `horizon-guest-stack`: startup inspects the running thread's stack on Android as it does on
@@ -41,11 +41,25 @@ This branch adds:
   down and exits, `game/runtime/loading_screen.rs` saves a started game and exits (a load in progress
   has no world), and `game/runtime/split/mod.rs` passes the event to every splitscreen player. The
   engine starts once per process, so it cannot resume: `android_main` exits when the game ends.
-- `packaging/android`: the Android launcher, a multi-module Kotlin Gradle project. `:app` is the
-  Jetpack Compose launcher UI (Material 3, a Home screen with the game-file status and a Play
-  button) around the game's `GameActivity`, a NativeActivity in the `:game` process that loads
-  `libhorizon_android.so`; `:core` is plain Kotlin/JVM code shared with the launcher, and
-  `:designsystem` is its Compose theme.
+- `packaging/android`: the Android launcher, a Jetpack Compose (Material 3) app in three Gradle
+  modules: `:app` (the launcher UI and the game's `GameActivity`), `:core` (plain Kotlin/JVM code
+  with JVM tests) and `:designsystem` (the Compose theme). `MainActivity` is the launcher;
+  `GameActivity`, a `NativeActivity` in the `:game` process, loads `libhorizon_android.so`.
+- The launcher's folders (`app/src/main/java/dev/horizon/android/data/InstallPaths.kt`, the
+  contract the game reads): `filesDir/horizon/26.3` (the prepared bundle, `--resources`),
+  `filesDir/minecraft` (the official game files it downloads or imports), `filesDir/engine` (the
+  engine data), `filesDir/home` (logs and crash reports) and
+  `filesDir/launch/launch-request.json`; the game folder (saves, options, packs) is on external
+  app storage when the device has it.
+- Play writes `launch/launch-request.json` (`game/LaunchRequest.kt`) and starts `GameActivity`.
+  `crates/horizon-android/src/request.rs` reads it (schema 1), checks every path is under the
+  app's folders and deletes it; a missing or invalid request falls back to the default folders.
+- The Install screen downloads the official 26.3 client jar, asset index and asset objects from
+  Mojang's public endpoints (resumable with HTTP ranges, every file checked against its SHA-1) or
+  imports a `.minecraft` folder or ZIP through the Storage Access Framework.
+  `horizon_prepare::install` (`crates/horizon-prepare/src/install.rs`) assembles the prepared
+  bundle from those files plus engine data without a JVM; the on-device call to it is not built
+  yet (below).
 
 ## Build
 
@@ -55,29 +69,32 @@ The NDK's clang is the target's linker, at API 28; CI exports
 ```sh
 cargo check --locked --target aarch64-linux-android -p horizon-game --no-default-features --features audio
 cargo build --locked --target aarch64-linux-android -p horizon-android
+cargo check --locked --target aarch64-linux-android -p horizon-prepare
 ```
 
-Then put the library where the Gradle project reads it and assemble the APK:
+Then put the library where the Gradle project reads it, run `:core`'s tests and assemble the APK:
 
 ```sh
 mkdir -p packaging/android/jniLibs/arm64-v8a
 cp target/aarch64-linux-android/debug/libhorizon_android.so packaging/android/jniLibs/arm64-v8a/
-gradle --project-dir packaging/android assembleDebug
+gradle --project-dir packaging/android --no-daemon :core:test assembleDebug
 ```
+
+The Gradle side is AGP 9.5.3 on Gradle 9.9.4, with compileSdk 37.2 (`platforms;android-37.2`),
+minSdk 28 and only arm64-v8a. Kotlin comes through AGP's built-in support in the Android modules;
+`:core` applies the Kotlin/JVM plugin (2.5.0), the Compose modules the Compose compiler plugin.
+`versionName` is `1.0.0` (`versionCode` 1). CI decodes the debug and release signing keystores from
+the repository secrets (`ANDROID_DEBUG_KEYSTORE_BASE64`, `ANDROID_RELEASE_KEYSTORE_BASE64` and the
+password, alias and key-password variables beside them); without them the debug build keeps
+AGP's debug signing.
 
 The APK is written under `.local/android/gradle-build/outputs/apk/debug/`.
 `.github/workflows/android.yml` does all of this on push and pull request to `android` (and by
-hand), with JDK 17 and Gradle 9.9.4, and uploads `horizon-android-debug-apk`.
-
-`assembleDebug` builds all three modules: the Compose launcher in `:app`, the theme in
-`:designsystem` and the shared Kotlin/JVM code in `:core`. `:core`'s JUnit tests run with
-`gradle --project-dir packaging/android :core:test`, which the workflow runs alongside
-`assembleDebug`. The launcher is a Compose app; the game is still the `:game` NativeActivity that
-loads `libhorizon_android.so`.
+hand), with JDK 17, and uploads `horizon-android-debug-apk`.
 
 The desktop commands in [AGENTS.md](../AGENTS.md) are unchanged and still need only the host
-toolchain: the Android pieces are behind `cfg(target_os = "android")`, and the `horizon-android`
-crate is empty elsewhere.
+toolchain: the entry point is behind `cfg(target_os = "android")`, and the launch request format
+is the only part that builds elsewhere.
 
 ## What remains
 
@@ -92,12 +109,13 @@ crate is empty elsewhere.
   perspective buttons are still inert, inventory mode is not wired, and tap-to-aim details
   remain; the controls' settings are not refreshed after a rebind, and they do not yet read the
   player's state (flying, swimming, sneaking) (`game/native_hooks/touch_buttons.rs`, part 11a).
-- Prepared Minecraft resources on the device: the game expects a prepared 26.3 bundle
-  (`horizon-prepare`'s output), and `android_main` only looks for it. The old fork downloaded or
-  imported it in its Compose launcher.
-- The launcher's install flow: the Home screen shows the game-file status and a Play button, but
-  nothing downloads or verifies the 26.3 resources yet, so Play starts the game with whatever
-  `android_main` finds. "Open logs" is disabled and the bottom bar has only Home.
+- Touch layout presets: the layout (modes, schemes, custom buttons) is saved in
+  `horizon-touch.json` and loaded at start, but the game has no screen to pick a preset or edit it.
+- The installer `.so`: the JNI wrapper around `horizon_prepare::install` that the Install screen's
+  Prepare button will call (it is disabled for now). Until then the launcher downloads or imports
+  the source files but cannot assemble the bundle on the device.
+- The CI engine-data job: the exporters need a JVM, so their output (`engine-data.zip`) must be
+  baked from public Mojang downloads at build time and unpacked into the app's `engine` folder.
 - Lifecycle resume without restarting the process: today a resume starts a fresh game, because the
   engine starts once per process (`crates/horizon-android/src/lib.rs`).
 - On-device testing: nothing has run on a device yet.
@@ -106,5 +124,5 @@ crate is empty elsewhere.
 
 ## Verifying
 
-The `android` workflow on the fork is the only check. It cross-compiles and assembles the APK;
-nothing runs on a device yet.
+The `android` workflow on the fork is the only check. It cross-compiles, runs the JVM and host
+tests and assembles the APK; nothing runs on a device yet.

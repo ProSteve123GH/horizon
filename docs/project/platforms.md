@@ -56,12 +56,12 @@ reads the engine through `horizon-platform`, never directly, and draws with the 
 
 `packaging/executable_link.rs` is the executable link policy shared by source executables and
 prebuilt SDK metadata (it reads `horizon-guest-stack`'s stack constants), and `packaging/PLAY.txt`
-is the note `xtask` copies into a packaged playable folder. The Android project is a single-module Gradle build
-(`rootProject.name = 'HorizonAndroid'`, `packaging/android/settings.gradle`) with only
-`AndroidManifest.xml`, `build.gradle`, `settings.gradle` and `gradle.properties`: no Java or
-Kotlin code (`android:hasCode="false"`), one `NativeActivity` that loads `horizon_android`, and
-`jniLibs.srcDirs = ['jniLibs']`, where CI copies `libhorizon_android.so` before assembling the
-debug APK.
+is the note `xtask` copies into a packaged playable folder. The Android project is a three-module
+Gradle build (`rootProject.name = 'HorizonAndroid'`, `packaging/android/settings.gradle`): `:app`
+is the Jetpack Compose launcher (`MainActivity`) around the game's `GameActivity`, a
+`NativeActivity` in the `:game` process that loads `horizon_android`; `:core` is plain Kotlin/JVM
+code and `:designsystem` the Compose theme. CI copies `libhorizon_android.so` into `jniLibs`
+before assembling the debug APK ([android.md](../android.md)).
 
 ## Mods
 

@@ -15,9 +15,6 @@ start: the workspace, the game, the tooling around it, and the platforms it buil
 - [Tooling](docs/project/tooling.md): the tools and scripts around the game.
 - [Platforms](docs/project/platforms.md): the platforms Horizon builds for.
 
-The other three pages are written by other agents in parallel with this file; they belong to the same series and
-may not exist yet.
-
 ## Existing docs worth reading first
 
 - [Architecture](docs/architecture.md): where each subsystem lives and which harness checks it.
