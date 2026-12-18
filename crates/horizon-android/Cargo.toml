@@ -10,8 +10,13 @@ description = "Android's native entry point: the game as a NativeActivity cdylib
 name = "horizon_android"
 crate-type = ["cdylib"]
 
-# Everything is Android-only: on other platforms this crate is empty, so a
-# desktop `cargo check -p horizon-android` builds none of the game.
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The game itself is Android-only: on other platforms this crate is only the
+# launch request (and its tests), so a desktop `cargo check -p horizon-android`
+# builds none of the game.
 [target.'cfg(target_os = "android")'.dependencies]
 horizon-game = { path = "../horizon-game", default-features = false, features = ["audio"] }
 horizon-client = { path = "../horizon-client", default-features = false }

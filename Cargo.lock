@@ -2354,6 +2354,8 @@ dependencies = [
  "horizon-client",
  "horizon-game",
  "log",
+ "serde",
+ "serde_json",
  "winit",
 ]
 
