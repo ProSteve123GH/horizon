@@ -1,0 +1,3 @@
+# CI copies the built libhorizon_android.so here; it is never committed.
+*
+!.gitignore

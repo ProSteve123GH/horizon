@@ -1,0 +1,3 @@
+# Local Gradle state (the build output itself goes to ../../.local/android/gradle-build).
+/.gradle/
+/local.properties

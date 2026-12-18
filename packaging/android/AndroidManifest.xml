@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The whole app is one native activity: winit's android-native-activity glue turns
+     NativeActivity's ANativeActivity_onCreate into android_main in libhorizon_android.so.
+     hasCode="false": there is no Java/Kotlin code to run. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Multiplayer and the built-in server talk over the network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- GLES 3.0 is the guaranteed renderer; Vulkan is used when the device offers it.
+         Neither is required at install time: the game checks support at runtime. -->
+    <uses-feature android:glEsVersion="0x00030000" android:required="false" />
+    <uses-feature android:name="android.hardware.vulkan.level" android:version="1" android:required="false" />
+
+    <!-- No icon attribute: the system default icon is fine for the first APK. -->
+    <application
+        android:label="Horizon"
+        android:hasCode="false"
+        android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+
+        <!-- NativeActivity loads the library named by lib_name and calls its
+             ANativeActivity_onCreate; winit's glue starts android_main from there. -->
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density">
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="horizon_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
