@@ -11,6 +11,7 @@ import dev.horizon.android.data.formatMiB
 import dev.horizon.android.data.recursiveBytes
 import dev.horizon.android.install.InstallRepository
 import dev.horizon.android.install.InstallState
+import dev.horizon.android.install.NativeInstall
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,11 +44,15 @@ data class InstallUiState(
     val prepared: Boolean = false,
     /** Whether a filesystem read is in flight. */
     val loading: Boolean = true,
+    /** Whether the Prepare button is enabled: the installer library and the client jar are there. */
+    val canPrepare: Boolean = false,
+    /** What Prepare does, or why it is disabled. */
+    val prepareHint: String = "",
 )
 
 /**
  * Holds the Install screen's state: the folders, read from [GameFilesRepository] off the main
- * thread, and the download or import running in [InstallRepository].
+ * thread, and the download, import or prepare running in [InstallRepository].
  */
 class InstallViewModel(
     private val gameFiles: GameFilesRepository,
@@ -57,7 +62,7 @@ class InstallViewModel(
     private val _uiState = MutableStateFlow(InstallUiState())
     val uiState: StateFlow<InstallUiState> = _uiState.asStateFlow()
 
-    /** The running download or import, or the last result. */
+    /** The running download, import or prepare, or the last result. */
     val installState: StateFlow<InstallState> = install.state
 
     private var refreshJob: Job? = null
@@ -86,7 +91,10 @@ class InstallViewModel(
     /** Imports a ZIP of a `.minecraft` folder. */
     fun importZip(uri: Uri) = install.importZip(uri)
 
-    /** Stops the running download or import. */
+    /** Assembles the resources bundle from the downloaded files and the engine data. */
+    fun prepare() = install.prepare()
+
+    /** Stops the running download, import or prepare. */
     fun cancel() = install.cancel()
 
     private fun refreshEntries() {
@@ -101,6 +109,7 @@ class InstallViewModel(
 
     private fun read(): InstallUiState {
         val paths = gameFiles.paths
+        val hasClientJar = paths.clientJar.isFile
         return InstallUiState(
             entries = listOf(
                 entry("Source", paths.source),
@@ -110,6 +119,12 @@ class InstallViewModel(
             ),
             prepared = gameFiles.prepared,
             loading = false,
+            canPrepare = NativeInstall.available && hasClientJar,
+            prepareHint = when {
+                !NativeInstall.available -> "the installer library is missing"
+                !hasClientJar -> "download or import the game files first"
+                else -> "prepares the bundle from the downloaded files"
+            },
         )
     }
 

@@ -11,6 +11,9 @@ sealed interface InstallState {
     /** An import is running; [fraction] is 0..1. */
     data class Importing(val fraction: Float, val message: String) : InstallState
 
+    /** The installer library is assembling the resources bundle; [fraction] is 0..1. */
+    data class Preparing(val fraction: Float, val message: String) : InstallState
+
     /** The last run finished; [bytes] is what `source` holds now. */
     data class Done(val bytes: Long) : InstallState
 

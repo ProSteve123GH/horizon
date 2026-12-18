@@ -44,6 +44,7 @@ fun InstallScreen(modifier: Modifier = Modifier) {
         onDownload = viewModel::download,
         onImportFolder = { folderPicker.launch(null) },
         onImportZip = { zipPicker.launch(ZIP_TYPES) },
+        onPrepare = viewModel::prepare,
         onCancel = viewModel::cancel,
         onOpenGame = { GameLauncher.start(context) },
         modifier = modifier,

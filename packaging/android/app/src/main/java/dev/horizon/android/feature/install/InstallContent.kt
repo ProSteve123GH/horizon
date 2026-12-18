@@ -30,11 +30,14 @@ internal fun InstallContent(
     onDownload: () -> Unit,
     onImportFolder: () -> Unit,
     onImportZip: () -> Unit,
+    onPrepare: () -> Unit,
     onCancel: () -> Unit,
     onOpenGame: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val busy = installState is InstallState.Downloading || installState is InstallState.Importing
+    val busy = installState is InstallState.Downloading ||
+        installState is InstallState.Importing ||
+        installState is InstallState.Preparing
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -87,10 +90,14 @@ internal fun InstallContent(
         Caption("from your .minecraft folder or a ZIP of it")
 
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = onPrepare,
+            enabled = uiState.canPrepare && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
             Text("Prepare")
         }
-        Caption("the on-device preparer is not built yet")
+        Caption(uiState.prepareHint)
 
         Spacer(Modifier.height(12.dp))
         Button(

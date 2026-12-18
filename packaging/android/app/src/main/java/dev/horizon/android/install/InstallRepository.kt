@@ -10,20 +10,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Downloads or imports the official 26.3 game files into [InstallPaths.source].
  *
- * It is app-scoped: a download keeps running when the Install screen goes away. One download
- * or import runs at a time; [cancel] stops it and keeps the part files for a resume.
+ * It is app-scoped: a download keeps running when the Install screen goes away. One download,
+ * import or prepare runs at a time; [cancel] stops it and keeps the part files for a resume.
  */
 class InstallRepository(
     context: Context,
@@ -36,7 +38,7 @@ class InstallRepository(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<InstallState>(InstallState.Idle)
 
-    /** The running download or import, or the last result. */
+    /** The running download, import or prepare, or the last result. */
     val state: StateFlow<InstallState> = _state.asStateFlow()
 
     private var job: Job? = null
@@ -45,7 +47,7 @@ class InstallRepository(
     @Volatile
     private var generation = 0
 
-    /** Whether a download or import is running. */
+    /** Whether a download, import or prepare is running. */
     val busy: Boolean get() = job?.isActive == true
 
     /** Re-reads what `source` holds; does nothing while a run is in flight. */
@@ -114,8 +116,53 @@ class InstallRepository(
         }
     }
 
-    /** Stops the running download or import; downloaded part files stay for a resume. */
+    /**
+     * Assembles the resources bundle from the downloaded files and the engine data, through the
+     * installer library ([NativeInstall]). Progress arrives as [InstallState.Preparing]; the run
+     * ends [InstallState.Done] (the source folder re-read, so the bundle shows as prepared) or
+     * [InstallState.Failed].
+     */
+    fun prepare() {
+        start {
+            if (!NativeInstall.available) {
+                _state.value = InstallState.Failed("the installer library is missing")
+                return@start
+            }
+            val engineData = File(paths.engine, ENGINE_DATA)
+            if (!engineData.isFile) {
+                _state.value = InstallState.Failed("engine data is not baked into this build yet")
+                return@start
+            }
+            val request = JSONObject()
+                .put("schema", 1)
+                .put("root", File(paths.engine, "root").absolutePath)
+                .put("minecraftDir", paths.source.absolutePath)
+                .put("engineData", engineData.absolutePath)
+                .put("output", paths.bundle.absolutePath)
+                .put("extras", true)
+                .toString()
+            _state.value = InstallState.Preparing(0f, "Preparing the bundle")
+            // This block runs on Dispatchers.IO (the scope's dispatcher). The native call is
+            // blocking and cannot be interrupted, so cancel() also stops it from its side.
+            val reply: String? = NativeInstall.prepare(request) { fraction, message ->
+                _state.value = InstallState.Preparing(fraction, message)
+            }
+            // A cancel during the native call is honoured once it returns.
+            ensureActive()
+            val result = reply?.let { JSONObject(it) }
+            if (result == null) {
+                _state.value = InstallState.Failed("the installer gave no reply")
+            } else if (result.optBoolean("ok")) {
+                _state.value = InstallState.Done(paths.sourceBytes())
+            } else {
+                _state.value = InstallState.Failed(result.optString("error", "the install failed"))
+            }
+        }
+    }
+
+    /** Stops the running download, import or prepare; downloaded part files stay for a resume. */
     fun cancel() {
+        if (_state.value is InstallState.Preparing) NativeInstall.cancel()
         job?.cancel()
     }
 
@@ -167,6 +214,9 @@ class InstallRepository(
     companion object {
         /** How many asset objects download at once during [download]. */
         const val MAX_PARALLEL_DOWNLOADS = 4
+
+        /** The engine data baked into the APK, unpacked into [InstallPaths.engine]. */
+        private const val ENGINE_DATA = "engine-data.zip"
 
         private const val OBJECTS_URL = "https://resources.download.minecraft.net"
     }

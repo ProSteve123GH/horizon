@@ -92,6 +92,8 @@ jobs:
         run: cargo build --locked --profile fast --target aarch64-linux-android -p horizon-android
       - name: Check the resource preparer for Android
         run: cargo check --locked --target aarch64-linux-android -p horizon-prepare
+      - name: Check the installer library for Android
+        run: cargo check --locked --target aarch64-linux-android -p horizon-android-install
       - name: Set up JDK 17 and Gradle
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -114,12 +116,15 @@ jobs:
           set -euo pipefail
           mkdir -p packaging/android/jniLibs/arm64-v8a
           cp target/aarch64-linux-android/fast/libhorizon_android.so packaging/android/jniLibs/arm64-v8a/
-          # Strip the copied library with the NDK's llvm-strip before Gradle packages it: the
+          cargo build --locked --profile fast --target aarch64-linux-android -p horizon-android-install
+          cp target/aarch64-linux-android/fast/libhorizon_install.so packaging/android/jniLibs/arm64-v8a/
+          # Strip the copied libraries with the NDK's llvm-strip before Gradle packages them: the
           # dev build shipped unoptimized and kept line tables (a 226 MB APK), and this also
           # drops the symbol table the linker wrote.
           bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           "$bin/llvm-strip" --strip-unneeded packaging/android/jniLibs/arm64-v8a/libhorizon_android.so
-          ls -lh packaging/android/jniLibs/arm64-v8a/libhorizon_android.so
+          "$bin/llvm-strip" --strip-unneeded packaging/android/jniLibs/arm64-v8a/libhorizon_install.so
+          ls -lh packaging/android/jniLibs/arm64-v8a/*.so
           # Decode the signing keystores from the repository secrets; gradle reads their paths
           # from ANDROID_DEBUG_KEYSTORE / ANDROID_RELEASE_KEYSTORE. A fork's pull request has
           # no secrets: leave the variables unset so gradle keeps its default signing.
