@@ -88,6 +88,8 @@ jobs:
         run: cargo check --locked --target aarch64-linux-android -p horizon-game --no-default-features --features audio
       - name: Build the Android entry library
         run: cargo build --locked --target aarch64-linux-android -p horizon-android
+      - name: Check the resource preparer for Android
+        run: cargo check --locked --target aarch64-linux-android -p horizon-prepare
       - name: Set up JDK 17 and Gradle
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
@@ -97,18 +99,41 @@ jobs:
         with:
           gradle-version: '8.14'
       - name: Assemble the debug APK
+        env:
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ANDROID_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEYSTORE_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD }}
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           mkdir -p packaging/android/jniLibs/arm64-v8a
           cp target/aarch64-linux-android/debug/libhorizon_android.so packaging/android/jniLibs/arm64-v8a/
+          # Decode the signing keystores from the repository secrets; gradle reads their paths
+          # from ANDROID_DEBUG_KEYSTORE / ANDROID_RELEASE_KEYSTORE. A fork's pull request has
+          # no secrets: leave the variables unset so gradle keeps its default signing.
+          if [ -n "${ANDROID_DEBUG_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_DEBUG_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/horizon-debug.p12"
+            chmod 600 "$RUNNER_TEMP/horizon-debug.p12"
+            export ANDROID_DEBUG_KEYSTORE="$RUNNER_TEMP/horizon-debug.p12"
+          fi
+          if [ -n "${ANDROID_RELEASE_KEYSTORE_BASE64:-}" ]; then
+            printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/horizon-release.p12"
+            chmod 600 "$RUNNER_TEMP/horizon-release.p12"
+            export ANDROID_RELEASE_KEYSTORE="$RUNNER_TEMP/horizon-release.p12"
+          fi
           sdk="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           sdkmanager="$sdk/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$sdkmanager" ]; then
             sdkmanager=$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
           fi
           yes | "$sdkmanager" --licenses > /dev/null || true
-          "$sdkmanager" "platforms;android-36" "build-tools;35.0.0"
-          gradle --project-dir packaging/android --no-daemon assembleDebug
+          # compileSdk 36 may want the matching build tools next to the 35 ones.
+          "$sdkmanager" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+          gradle --project-dir packaging/android --no-daemon :core:test assembleDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: horizon-android-debug-apk

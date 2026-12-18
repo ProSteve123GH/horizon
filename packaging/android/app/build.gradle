@@ -5,6 +5,20 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Signing settings: the environment first, then .local/android/keys/keystore.properties,
+// then the defaults. The keystores are generated locally (and decoded from secrets in CI),
+// never committed.
+def keystoreProps = new Properties()
+def keystorePropsFile = file('../../../.local/android/keys/keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def keySetting = { String name, String fallback ->
+    System.getenv(name) ?: keystoreProps.getProperty(name) ?: fallback
+}
+def debugKeystore = file(keySetting('ANDROID_DEBUG_KEYSTORE', '../../../.local/android/keys/horizon-debug.p12'))
+def releaseKeystore = file(keySetting('ANDROID_RELEASE_KEYSTORE', '../../../.local/android/keys/horizon-release.p12'))
+
 android {
     namespace 'dev.horizon.android'
     compileSdk 36
@@ -14,9 +28,36 @@ android {
         minSdk 28
         targetSdk 35
         versionCode 1
-        versionName '0.1.0'
+        // Horizon starts at 1.0.0: nothing is released until it is stable.
+        versionName '1.0.0'
         // Only arm64 is built so far (CI cross-compiles aarch64-linux-android).
         ndk { abiFilters 'arm64-v8a' }
+    }
+
+    signingConfigs {
+        debug {
+            storeFile debugKeystore
+            storePassword keySetting('ANDROID_DEBUG_KEYSTORE_PASSWORD', '')
+            keyAlias keySetting('ANDROID_DEBUG_KEY_ALIAS', 'horizon-debug')
+            keyPassword keySetting('ANDROID_DEBUG_KEY_PASSWORD', '')
+        }
+        release {
+            storeFile releaseKeystore
+            storePassword keySetting('ANDROID_RELEASE_KEYSTORE_PASSWORD', '')
+            keyAlias keySetting('ANDROID_RELEASE_KEY_ALIAS', 'horizon-release')
+            keyPassword keySetting('ANDROID_RELEASE_KEY_PASSWORD', '')
+        }
+    }
+
+    buildTypes {
+        debug {
+            // Without a keystore, AGP's own debug signing keeps a plain local build working.
+            if (debugKeystore.exists()) signingConfig signingConfigs.debug
+        }
+        release {
+            if (releaseKeystore.exists()) signingConfig signingConfigs.release
+            minifyEnabled false
+        }
     }
 
     buildFeatures {
