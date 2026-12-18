@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 class HomeViewModel(
     versionName: String,
     deviceInfo: String,
-    gameFiles: GameFilesRepository,
+    private val gameFiles: GameFilesRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -40,6 +40,13 @@ class HomeViewModel(
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     init {
+        refresh()
+    }
+
+    /** Re-reads the installed state and sizes, e.g. when Home comes back after an install. */
+    fun refresh() {
+        // One file check, cheap enough for the main thread.
+        _uiState.update { it.copy(gameInstalled = gameFiles.prepared) }
         // The sizes walk whole folders, so they are read off the main thread.
         viewModelScope.launch {
             val (source, bundle) = withContext(Dispatchers.IO) {

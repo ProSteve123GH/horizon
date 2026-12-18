@@ -1,6 +1,7 @@
 package dev.horizon.android.data
 
 import android.content.Context
+import dev.horizon.android.core.install.BundleRules
 import dev.horizon.android.core.install.GameLayout
 import java.io.File
 
@@ -25,6 +26,12 @@ class InstallPaths(context: Context) {
     /** --resources: the prepared 26.3 bundle the installer writes. */
     val bundle: File = File(data, "horizon/26.3")
 
+    /** Where a bundle import copies its files before they replace [bundle]. */
+    val bundleStaging: File = File(bundle.parentFile, "26.3.import")
+
+    /** The [bundle] an import keeps until the new one is in place, then deletes. */
+    val bundlePrevious: File = File(bundle.parentFile, "26.3.previous")
+
     /** The request the game reads and deletes at start. */
     val launchRequest: File = File(data, "launch/launch-request.json")
 
@@ -48,7 +55,7 @@ class InstallPaths(context: Context) {
     }
 
     /** Whether the prepared resources bundle is ready for the game. */
-    fun prepared(): Boolean = File(bundle, "horizon-resources.json").isFile
+    fun prepared(): Boolean = BundleRules.complete(bundle)
 
     /** The bytes under [source]: the downloaded game files. */
     fun sourceBytes(): Long = source.recursiveBytes()

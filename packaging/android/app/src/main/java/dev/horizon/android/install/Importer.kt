@@ -3,6 +3,7 @@ package dev.horizon.android.install
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import dev.horizon.android.core.install.BundleRules
 import dev.horizon.android.core.install.ImportRules
 import dev.horizon.android.data.InstallPaths
 import kotlinx.coroutines.Dispatchers
@@ -17,10 +18,11 @@ import java.util.zip.ZipFile
 
 /**
  * Copies the official game files out of the player's own `.minecraft` folder, read through the
- * Storage Access Framework, or out of a ZIP of it, into [InstallPaths.source].
+ * Storage Access Framework, or out of a ZIP of it, into [InstallPaths.source], and a prepared
+ * resources bundle into a staging folder.
  *
- * Only [ImportRules.keep] files are copied. Every destination is checked to stay under
- * `source`, and no single file may exceed [MAX_ENTRY] bytes.
+ * Only [ImportRules.keep] files are copied from the game folder. Every destination is checked
+ * to stay under its root, and no single file may exceed [MAX_ENTRY] bytes.
  */
 class Importer(private val context: Context, private val paths: InstallPaths) {
 
@@ -34,7 +36,7 @@ class Importer(private val context: Context, private val paths: InstallPaths) {
             currentCoroutineContext().ensureActive()
             progress(position.toFloat() / total, path)
             if (!ImportRules.keep(path)) return@forEachIndexed
-            val target = target(path)
+            val target = target(paths.source, path, "the game folder")
             val size = document.length()
             if (size > MAX_ENTRY) throw IOException("$path is larger than 512 MiB")
             if (target.isFile && size > 0 && target.length() == size) return@forEachIndexed
@@ -60,7 +62,7 @@ class Importer(private val context: Context, private val paths: InstallPaths) {
                     progress(position.toFloat() / total, path)
                     if (!ImportRules.keep(path)) return@forEachIndexed
                     if (entry.size > MAX_ENTRY) throw IOException("$path is larger than 512 MiB")
-                    val target = target(path)
+                    val target = target(paths.source, path, "the game folder")
                     if (target.isFile && entry.size >= 0 && target.length() == entry.size) {
                         return@forEachIndexed
                     }
@@ -69,6 +71,76 @@ class Importer(private val context: Context, private val paths: InstallPaths) {
             }
         } finally {
             cached.delete()
+        }
+        progress(1f, "Imported")
+    }
+
+    /** Copies the prepared bundle of the SAF tree at [uri] into [staging]. */
+    suspend fun bundleFolder(uri: Uri, staging: File, progress: (Float, String) -> Unit): Unit =
+        withContext(Dispatchers.IO) {
+            val root = DocumentFile.fromTreeUri(context, uri) ?: throw IOException("cannot read $uri")
+            if (root.findFile(BundleRules.MARKER)?.isFile != true) {
+                throw IOException(BundleRules.NO_MARKER)
+            }
+            val files = mutableListOf<Pair<DocumentFile, String>>()
+            collect(root, "", files)
+            val entries = files.map { (document, path) ->
+                Entry(path, document.length().takeIf { it > 0 } ?: -1L) {
+                    context.contentResolver.openInputStream(document.uri)
+                        ?: throw IOException("cannot open $path")
+                }
+            }
+            copyEntries(entries, staging, progress)
+        }
+
+    /** Copies the prepared bundle of the ZIP at [uri] into [staging], through the cache. */
+    suspend fun bundleZip(uri: Uri, staging: File, progress: (Float, String) -> Unit): Unit =
+        withContext(Dispatchers.IO) {
+            val cached = File(context.cacheDir, "bundle.zip")
+            try {
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("cannot open $uri")
+                input.use { source -> FileOutputStream(cached).use { source.copyTo(it) } }
+                ZipFile(cached).use { zip ->
+                    val files = zip.entries().asSequence().filter { !it.isDirectory }.toList()
+                    if (files.none { it.name.replace('\\', '/') == BundleRules.MARKER }) {
+                        throw IOException(BundleRules.NO_MARKER)
+                    }
+                    val entries = files.map { entry ->
+                        Entry(entry.name, entry.size) { zip.getInputStream(entry) }
+                    }
+                    copyEntries(entries, staging, progress)
+                }
+            } finally {
+                cached.delete()
+            }
+        }
+
+    /** One file of a bundle: its path, its size (-1 when unknown) and how to open it. */
+    private class Entry(val path: String, val size: Long, val open: () -> InputStream)
+
+    /**
+     * Copies [entries] under [staging], reporting the fraction of entries handled. Unsafe
+     * paths and files past [MAX_ENTRY] are refused, and files already there with the same
+     * size are skipped.
+     */
+    private suspend fun copyEntries(
+        entries: List<Entry>,
+        staging: File,
+        progress: (Float, String) -> Unit,
+    ) {
+        val total = entries.size.coerceAtLeast(1)
+        entries.forEachIndexed { position, entry ->
+            currentCoroutineContext().ensureActive()
+            val path = entry.path.replace('\\', '/')
+            progress(position.toFloat() / total, path)
+            if (!BundleRules.safe(path)) throw IOException("$path is not a safe path")
+            if (entry.size > MAX_ENTRY) throw IOException("$path is larger than 512 MiB")
+            val target = target(staging, path, "the bundle folder")
+            if (entry.size >= 0 && target.isFile && target.length() == entry.size) {
+                return@forEachIndexed
+            }
+            entry.open().use { copy(it, target, path, entry.size) }
         }
         progress(1f, "Imported")
     }
@@ -87,12 +159,12 @@ class Importer(private val context: Context, private val paths: InstallPaths) {
         }
     }
 
-    /** The destination of [relativePath], refused when it would leave [InstallPaths.source]. */
-    private fun target(relativePath: String): File {
-        val root = paths.source.canonicalFile
-        val target = File(root, relativePath).canonicalFile
-        if (!target.path.startsWith(root.path + File.separator)) {
-            throw IOException("$relativePath escapes the game folder")
+    /** The destination of [relativePath] under [root], refused when it would leave [root]. */
+    private fun target(root: File, relativePath: String, what: String): File {
+        val base = root.canonicalFile
+        val target = File(base, relativePath).canonicalFile
+        if (!target.path.startsWith(base.path + File.separator)) {
+            throw IOException("$relativePath escapes $what")
         }
         return target
     }

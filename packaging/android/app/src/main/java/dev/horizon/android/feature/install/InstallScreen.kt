@@ -36,6 +36,18 @@ fun InstallScreen(modifier: Modifier = Modifier) {
             viewModel.importZip(uri)
         }
     }
+    val bundleFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            persistReadPermission(context, uri)
+            viewModel.importBundle(uri, zip = false)
+        }
+    }
+    val bundleZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            persistReadPermission(context, uri)
+            viewModel.importBundle(uri, zip = true)
+        }
+    }
 
     InstallContent(
         uiState = uiState,
@@ -45,6 +57,8 @@ fun InstallScreen(modifier: Modifier = Modifier) {
         onImportFolder = { folderPicker.launch(null) },
         onImportZip = { zipPicker.launch(ZIP_TYPES) },
         onPrepare = viewModel::prepare,
+        onImportBundle = { bundleFolderPicker.launch(null) },
+        onImportBundleZip = { bundleZipPicker.launch(BUNDLE_ZIP_TYPES) },
         onCancel = viewModel::cancel,
         onOpenGame = { GameLauncher.start(context) },
         modifier = modifier,
@@ -62,3 +76,6 @@ private fun persistReadPermission(context: Context, uri: Uri) {
 
 /** MIME types offered for a `.minecraft` ZIP; some providers report it as a plain stream. */
 private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+
+/** MIME types offered for a prepared-bundle ZIP. */
+private val BUNDLE_ZIP_TYPES = arrayOf("application/zip")

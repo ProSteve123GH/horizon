@@ -91,6 +91,9 @@ class InstallViewModel(
     /** Imports a ZIP of a `.minecraft` folder. */
     fun importZip(uri: Uri) = install.importZip(uri)
 
+    /** Imports a prepared bundle from a desktop `horizon-prepare` run, as a folder or ZIP. */
+    fun importBundle(uri: Uri, zip: Boolean) = install.importBundle(uri, zip)
+
     /** Assembles the resources bundle from the downloaded files and the engine data. */
     fun prepare() = install.prepare()
 

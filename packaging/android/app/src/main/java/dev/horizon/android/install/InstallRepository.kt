@@ -1,7 +1,9 @@
 package dev.horizon.android.install
 
 import android.content.Context
+import android.content.res.AssetManager
 import android.net.Uri
+import dev.horizon.android.core.install.BundleRules
 import dev.horizon.android.core.install.GameLayout
 import dev.horizon.android.data.InstallPaths
 import kotlinx.coroutines.CancellationException
@@ -17,15 +19,18 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Downloads or imports the official 26.3 game files into [InstallPaths.source].
+ * Downloads or imports the official 26.3 game files into [InstallPaths.source], and imports a
+ * prepared resources bundle into [InstallPaths.bundle].
  *
  * It is app-scoped: a download keeps running when the Install screen goes away. One download,
- * import or prepare runs at a time; [cancel] stops it and keeps the part files for a resume.
+ * import or prepare runs at a time; [cancel] stops it (downloaded part files stay for a resume).
  */
 class InstallRepository(
     context: Context,
@@ -34,6 +39,9 @@ class InstallRepository(
     private val downloader: Downloader = Downloader(),
     private val importer: Importer = Importer(context.applicationContext, paths),
 ) {
+
+    /** The application's assets: the engine data baked into the APK. */
+    private val assets: AssetManager = context.applicationContext.assets
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow<InstallState>(InstallState.Idle)
@@ -117,6 +125,36 @@ class InstallRepository(
     }
 
     /**
+     * Imports a prepared resources bundle (made on a desktop by `horizon-prepare`) from the SAF
+     * tree or ZIP at [uri] into [InstallPaths.bundle]. Files are staged first; the old bundle is
+     * replaced only once the new one is complete.
+     */
+    fun importBundle(uri: Uri, zip: Boolean) {
+        start {
+            _state.value = InstallState.Importing(
+                0f,
+                if (zip) "Reading the bundle ZIP" else "Reading the bundle folder",
+            )
+            val staging = paths.bundleStaging
+            val progress: (Float, String) -> Unit = { fraction, message ->
+                _state.value = InstallState.Importing(fraction, message)
+            }
+            staging.deleteRecursively()
+            try {
+                if (zip) {
+                    importer.bundleZip(uri, staging, progress)
+                } else {
+                    importer.bundleFolder(uri, staging, progress)
+                }
+                BundleRules.promote(staging, paths.bundle, paths.bundlePrevious)
+            } finally {
+                staging.deleteRecursively()
+            }
+            _state.value = InstallState.Done(paths.sourceBytes())
+        }
+    }
+
+    /**
      * Assembles the resources bundle from the downloaded files and the engine data, through the
      * installer library ([NativeInstall]). Progress arrives as [InstallState.Preparing]; the run
      * ends [InstallState.Done] (the source folder re-read, so the bundle shows as prepared) or
@@ -129,8 +167,7 @@ class InstallRepository(
                 return@start
             }
             val engineData = File(paths.engine, ENGINE_DATA)
-            if (!engineData.isFile) {
-                _state.value = InstallState.Failed("engine data is not baked into this build yet")
+            if (!engineData.isFile && !extractEngineData(engineData)) {
                 return@start
             }
             val request = JSONObject()
@@ -157,6 +194,29 @@ class InstallRepository(
             } else {
                 _state.value = InstallState.Failed(result.optString("error", "the install failed"))
             }
+        }
+    }
+
+    /**
+     * Copies the engine data baked into the APK ([ENGINE_DATA]) to [engineData], once: the asset
+     * is the exporters' output and the manifest, baked by tools/android_engine_data.py. Returns
+     * whether the file is there; a build without the asset leaves an [InstallState.Failed].
+     */
+    private suspend fun extractEngineData(engineData: File): Boolean = withContext(Dispatchers.IO) {
+        try {
+            assets.open(ENGINE_DATA).use { input ->
+                engineData.parentFile?.mkdirs()
+                val part = File(engineData.path + ".part")
+                part.outputStream().use { output -> input.copyTo(output) }
+                if (!part.renameTo(engineData)) {
+                    engineData.delete()
+                    check(part.renameTo(engineData)) { "cannot write $engineData" }
+                }
+            }
+            true
+        } catch (e: FileNotFoundException) {
+            _state.value = InstallState.Failed("engine data is not baked into this build yet")
+            false
         }
     }
 

@@ -31,6 +31,8 @@ internal fun InstallContent(
     onImportFolder: () -> Unit,
     onImportZip: () -> Unit,
     onPrepare: () -> Unit,
+    onImportBundle: () -> Unit,
+    onImportBundleZip: () -> Unit,
     onCancel: () -> Unit,
     onOpenGame: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,6 +100,24 @@ internal fun InstallContent(
             Text("Prepare")
         }
         Caption(uiState.prepareHint)
+
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = onImportBundle,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Import prepared bundle...")
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(
+            onClick = onImportBundleZip,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Import prepared bundle ZIP...")
+        }
+        Caption("from a desktop horizon-prepare bundle")
 
         Spacer(Modifier.height(12.dp))
         Button(

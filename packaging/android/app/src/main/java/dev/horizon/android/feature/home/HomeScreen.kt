@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.horizon.android.core.model.MinecraftVersion
@@ -57,6 +58,12 @@ fun HomeScreen(
         ),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // An install or import may have finished on another screen: re-read before showing Play.
+    LifecycleResumeEffect(Unit) {
+        viewModel.refresh()
+        onPauseOrDispose { }
+    }
 
     HomeContent(
         uiState = uiState,
