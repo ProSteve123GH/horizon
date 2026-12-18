@@ -10,6 +10,7 @@ members = [
     "crates/horizon-mod-host",
     "crates/horizon-game",
     "crates/horizon-android",
+    "crates/horizon-android-install",
     "crates/horizon-official",
     "crates/horizon-heartbeat",
     "crates/horizon-name-tag",

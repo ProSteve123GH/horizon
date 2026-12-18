@@ -2360,6 +2360,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "horizon-android-install"
+version = "0.1.0"
+dependencies = [
+ "horizon-prepare",
+ "jni 0.21.1",
+ "log",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "horizon-anticheat"
 version = "0.1.0"
 dependencies = [

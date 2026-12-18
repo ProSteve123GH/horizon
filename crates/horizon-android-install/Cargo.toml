@@ -1,0 +1,23 @@
+[package]
+name = "horizon-android-install"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Android's installer library: prepares the game bundle from the player's files through JNI"
+
+[lib]
+name = "horizon_install"
+crate-type = ["cdylib"]
+
+[dependencies]
+horizon-prepare = { path = "../horizon-prepare" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1.0.151", features = ["raw_value"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+log = "0.4"
+
+[lints]
+workspace = true
