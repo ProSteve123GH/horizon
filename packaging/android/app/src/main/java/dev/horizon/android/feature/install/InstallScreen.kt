@@ -1,158 +1,63 @@
 package dev.horizon.android.feature.install
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import dev.horizon.android.data.GameFilesRepository
-import dev.horizon.android.data.InstallPaths
+import dev.horizon.android.HorizonApplication
 import dev.horizon.android.game.GameLauncher
 
 /** Install: the game files' folders, their state, and the steps that fill them. */
 @Composable
 fun InstallScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val gameFiles = remember(context) { GameFilesRepository(InstallPaths(context)) }
-    val viewModel: InstallViewModel = viewModel(factory = InstallViewModel.factory(gameFiles))
+    val container = remember(context) { (context.applicationContext as HorizonApplication).container }
+    val viewModel: InstallViewModel = viewModel(factory = container.installViewModelFactory)
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val installState by viewModel.installState.collectAsStateWithLifecycle()
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            persistReadPermission(context, uri)
+            viewModel.importFolder(uri)
+        }
+    }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            persistReadPermission(context, uri)
+            viewModel.importZip(uri)
+        }
+    }
 
     InstallContent(
         uiState = uiState,
+        installState = installState,
         onRefresh = viewModel::refresh,
+        onDownload = viewModel::download,
+        onImportFolder = { folderPicker.launch(null) },
+        onImportZip = { zipPicker.launch(ZIP_TYPES) },
+        onCancel = viewModel::cancel,
         onOpenGame = { GameLauncher.start(context) },
         modifier = modifier,
     )
 }
 
-@Composable
-private fun InstallContent(
-    uiState: InstallUiState,
-    onRefresh: () -> Unit,
-    onOpenGame: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-    ) {
-        Text("Install", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.primary)
-        Text(
-            "Minecraft Java 26.3 game files",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(24.dp))
-
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp)) {
-                if (uiState.entries.isEmpty()) {
-                    Text("Reading the game files...", style = MaterialTheme.typography.bodyMedium)
-                }
-                for (entry in uiState.entries) {
-                    Entry(entry)
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        OutlinedButton(
-            onClick = onRefresh,
-            enabled = !uiState.loading,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (uiState.loading) "Refreshing..." else "Refresh")
-        }
-        Spacer(Modifier.height(24.dp))
-
-        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-            Text("Download 26.3")
-        }
-        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-            Text("Import...")
-        }
-        Caption("next step")
-
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-            Text("Prepare")
-        }
-        Caption("the on-device preparer is not built yet")
-
-        Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = onOpenGame,
-            enabled = uiState.prepared,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = MaterialTheme.shapes.large,
-        ) {
-            Text("Open game", style = MaterialTheme.typography.titleMedium)
-        }
+/** Keeps read access to [uri] across restarts, when the provider offers it. */
+private fun persistReadPermission(context: Context, uri: Uri) {
+    try {
+        context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    } catch (_: SecurityException) {
+        // No persistable grant: the import still runs with the temporary one.
     }
 }
 
-/** One folder: what it is, where it is, and its state and size. */
-@Composable
-private fun Entry(entry: InstallEntry) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(entry.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text(
-                text = "${entry.state()} · ${entry.size}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = entry.path,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** "prepared", "exists" or "missing", for one entry. */
-private fun InstallEntry.state(): String = when {
-    prepared -> "prepared"
-    exists -> "exists"
-    else -> "missing"
-}
-
-@Composable
-private fun Caption(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, top = 4.dp),
-    )
-}
+/** MIME types offered for a `.minecraft` ZIP; some providers report it as a plain stream. */
+private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")

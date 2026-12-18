@@ -1,6 +1,7 @@
 package dev.horizon.android.data
 
 import android.content.Context
+import dev.horizon.android.core.install.GameLayout
 import java.io.File
 
 /** Where the launcher keeps everything; the game reads the same folders. */
@@ -27,11 +28,14 @@ class InstallPaths(context: Context) {
     /** The request the game reads and deletes at start. */
     val launchRequest: File = File(data, "launch/launch-request.json")
 
+    /** The version metadata of the official layout. */
+    val versionJson: File = File(source, GameLayout.versionJson)
+
     /** The client jar of the official version layout. */
-    val clientJar: File = File(source, "versions/26.3/26.3.jar")
+    val clientJar: File = File(source, GameLayout.clientJar)
 
     /** The 26.3 asset index. */
-    val assetIndex: File = File(source, "assets/indexes/34.json")
+    val assetIndex: File = File(source, GameLayout.assetIndex)
 
     /** The downloaded asset objects. */
     val objects: File = File(source, "assets/objects")

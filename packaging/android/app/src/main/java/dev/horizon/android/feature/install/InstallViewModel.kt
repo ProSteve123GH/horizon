@@ -1,5 +1,6 @@
 package dev.horizon.android.feature.install
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,11 +9,14 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.horizon.android.data.GameFilesRepository
 import dev.horizon.android.data.formatMiB
 import dev.horizon.android.data.recursiveBytes
+import dev.horizon.android.install.InstallRepository
+import dev.horizon.android.install.InstallState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -41,22 +45,51 @@ data class InstallUiState(
     val loading: Boolean = true,
 )
 
-/** Holds the Install screen's state, read from [GameFilesRepository] off the main thread. */
+/**
+ * Holds the Install screen's state: the folders, read from [GameFilesRepository] off the main
+ * thread, and the download or import running in [InstallRepository].
+ */
 class InstallViewModel(
     private val gameFiles: GameFilesRepository,
+    private val install: InstallRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(InstallUiState())
     val uiState: StateFlow<InstallUiState> = _uiState.asStateFlow()
 
+    /** The running download or import, or the last result. */
+    val installState: StateFlow<InstallState> = install.state
+
     private var refreshJob: Job? = null
 
     init {
-        refresh()
+        refreshEntries()
+        viewModelScope.launch {
+            install.state.collect { state ->
+                if (state is InstallState.Done || state is InstallState.Failed) refreshEntries()
+            }
+        }
     }
 
-    /** Re-reads the folders from the filesystem. */
+    /** Re-reads the folders from the filesystem and the size of the downloaded files. */
     fun refresh() {
+        install.refresh()
+        refreshEntries()
+    }
+
+    /** Downloads 26.3 from Mojang. */
+    fun download() = install.download()
+
+    /** Imports a `.minecraft` folder picked through the Storage Access Framework. */
+    fun importFolder(uri: Uri) = install.importFolder(uri)
+
+    /** Imports a ZIP of a `.minecraft` folder. */
+    fun importZip(uri: Uri) = install.importZip(uri)
+
+    /** Stops the running download or import. */
+    fun cancel() = install.cancel()
+
+    private fun refreshEntries() {
         // A slower older read must not overwrite a newer one.
         refreshJob?.cancel()
         _uiState.value = _uiState.value.copy(loading = true)
@@ -89,9 +122,12 @@ class InstallViewModel(
     )
 
     companion object {
-        fun factory(gameFiles: GameFilesRepository): ViewModelProvider.Factory =
+        fun factory(
+            gameFiles: GameFilesRepository,
+            install: InstallRepository,
+        ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { InstallViewModel(gameFiles) }
+                initializer { InstallViewModel(gameFiles, install) }
             }
     }
 }
