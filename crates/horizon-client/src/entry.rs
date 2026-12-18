@@ -4,6 +4,40 @@ use horizon_mod_package::selection::{Argument, LaunchArguments};
 pub(crate) mod dedicated_arguments;
 pub(crate) mod runtime_environment;
 
+#[cfg(target_os = "android")]
+thread_local! {
+    /// The handle `android_main` was given: winit's Android event loop can only be built from it.
+    static ANDROID_APP: std::cell::RefCell<Option<winit::platform::android::activity::AndroidApp>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Keep the handle `android_main` was given for [`event_loop`].
+#[cfg(target_os = "android")]
+pub fn set_android_app(app: winit::platform::android::activity::AndroidApp) {
+    ANDROID_APP.with(|slot| *slot.borrow_mut() = Some(app));
+}
+
+/// The window system's event loop. On Android winit builds it only from the app handle
+/// `android_main` was given; elsewhere it is a new loop.
+pub fn event_loop() -> crate::Result<winit::event_loop::EventLoop<()>> {
+    #[cfg(target_os = "android")]
+    {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        let app = ANDROID_APP
+            .with(|slot| slot.borrow().clone())
+            .ok_or_else(|| {
+                std::io::Error::other("android_main did not run before the event loop")
+            })?;
+        Ok(winit::event_loop::EventLoop::builder()
+            .with_android_app(app)
+            .build()?)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        Ok(winit::event_loop::EventLoop::new()?)
+    }
+}
+
 /// Validated startup state. No native hooks or workers may run before prepare returns.
 pub struct Startup {
     launch: LaunchArguments,
@@ -22,12 +56,18 @@ impl Startup {
 /// and resource marker metadata only: no logging, account loading, mods or worker threads.
 /// Account IO, cwd changes and command registration remain in Options::read, after leases.
 pub fn prepare() -> Startup {
+    prepare_with_args(std::env::args_os().skip(1))
+}
+
+/// [`prepare`] for a caller that already has the arguments: Android's `android_main` has no
+/// command line and passes the app's folders instead.
+pub fn prepare_with_args(args: impl IntoIterator<Item = std::ffi::OsString>) -> Startup {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     horizon_mod_package::holder::enter();
     game::exit_if_supervisor_is_gone();
     let result: crate::Result<_> = (|| {
         let mut command = std::process::Command::new(std::env::current_exe()?);
-        command.args(std::env::args_os().skip(1));
+        command.args(args);
         let launch = LaunchArguments::for_command(&command)?;
         let options = game::Options::validate(launch.clone())?;
         Ok((launch, options))

@@ -85,3 +85,5 @@ jobs:
       # controller output is a later milestone.
       - name: Check the game for Android
         run: cargo check --locked --target aarch64-linux-android -p horizon-game --no-default-features --features audio
+      - name: Build the Android entry library
+        run: cargo build --locked --target aarch64-linux-android -p horizon-android

@@ -52,10 +52,16 @@ pub fn give_menu_look() {
 /// (`horizon_platform::hooks::register`) before calling it. The menus get the platform's look
 /// first ([`give_menu_look`]); the engine alone draws vanilla's neutral one.
 pub fn main() {
+    main_with(std::env::args_os().skip(1));
+}
+
+/// Runs the game as [`main`] does with `args` as the command line. Android's `android_main` has
+/// no command line: it passes the app's folders (`--game-dir`, `--home`, `--resources`) instead.
+pub fn main_with(args: impl IntoIterator<Item = std::ffi::OsString>) {
     give_menu_look();
     horizon_guest_stack::prepare_main();
     horizon_mod_host::exit_if_compile_child();
-    let startup = horizon_client::entry::prepare();
+    let startup = horizon_client::entry::prepare_with_args(args);
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     std::hint::black_box(&horizon_mod_package::holder::CAPABILITY);
     horizon_mod_host::main_with(Vec::new(), &[], &[], startup);
