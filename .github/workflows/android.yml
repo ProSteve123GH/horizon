@@ -3,6 +3,7 @@ name: android
 # and assemble a debug APK artifact. It still runs nothing on a device. It is a workflow of its own
 # because the desktop `checks` workflow (ci.yml) targets the host operating systems, while this one
 # needs the NDK toolchain and the Android SDK.
+# It also checks the host build and runs horizon-client's unit tests on every push, since the Android code is cfg-gated.
 on:
   push:
     branches: [android]
@@ -114,3 +115,68 @@ jobs:
           path: .local/android/gradle-build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 3
+
+  # The Android pieces are cfg-gated, so the cross-check above never compiles the desktop side: this is the host
+  # build of the same tree, and a change that breaks it would otherwise go unseen on this branch.
+  host-check:
+    name: host check (x86_64-unknown-linux-gnu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      # Test runs never reach the telemetry server (docs/telemetry.md).
+      HORIZON_TELEMETRY_URL: "off"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-11
+        with:
+          toolchain: stable
+      # The client links against ALSA and udev (cpal and hidapi), as ci.yml's Linux parts install them.
+      - name: Install the ALSA and udev headers the client links against
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-host-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            android-host-${{ runner.os }}-
+      - name: Check the game for the host
+        run: cargo check --locked -p horizon-game --all-targets
+
+  # The game's unit tests on the host: the Android pieces are cfg-gated, and the Android cross-check above never
+  # compiles the desktop side, so their failures would go unseen on this branch. It has its own setup, not the
+  # check job's, so a long Android build doesn't hold it back.
+  host-tests:
+    name: host tests (horizon-client)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      # The repository's harnesses set it (tools/lab.py): the client's tests recurse deeper than the default stack.
+      RUST_MIN_STACK: "16777216"
+      # The runner has 4 cores; more rustc jobs would only compete for its memory.
+      CARGO_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable, 2026-11
+        with:
+          toolchain: stable
+      - name: Install the ALSA and udev headers the client links against
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: android-host-tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            android-host-tests-${{ runner.os }}-
+      - name: Test horizon-client on the host
+        run: cargo test --locked -p horizon-client --lib
