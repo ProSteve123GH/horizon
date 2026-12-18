@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -32,23 +34,34 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.horizon.android.core.model.MinecraftVersion
+import dev.horizon.android.data.GameFilesRepository
+import dev.horizon.android.data.InstallPaths
 import dev.horizon.android.designsystem.HorizonTheme
 import dev.horizon.android.game.GameLauncher
 
 /** Home: the launcher's landing screen and its Play button. */
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
+fun HomeScreen(
+    onInstall: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = LocalContext.current
     val versionName = remember { appVersionName(context) }
     val deviceInfo = remember { deviceInfo() }
+    val gameFiles = remember(context) { GameFilesRepository(InstallPaths(context)) }
     val viewModel: HomeViewModel = viewModel(
-        factory = HomeViewModel.factory(versionName = versionName, deviceInfo = deviceInfo),
+        factory = HomeViewModel.factory(
+            versionName = versionName,
+            deviceInfo = deviceInfo,
+            gameFiles = gameFiles,
+        ),
     )
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     HomeContent(
         uiState = uiState,
         onPlay = { GameLauncher.start(context) },
+        onInstall = onInstall,
         modifier = modifier,
     )
 }
@@ -57,6 +70,7 @@ fun HomeScreen(modifier: Modifier = Modifier) {
 private fun HomeContent(
     uiState: HomeUiState,
     onPlay: () -> Unit,
+    onInstall: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -86,18 +100,33 @@ private fun HomeContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Warning,
+                    imageVector = if (uiState.gameInstalled) {
+                        Icons.Filled.CheckCircle
+                    } else {
+                        Icons.Filled.Warning
+                    },
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.tertiary,
+                    tint = if (uiState.gameInstalled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.tertiary
+                    },
                 )
                 Spacer(Modifier.width(16.dp))
                 Column(Modifier.weight(1f)) {
                     Text("Game files", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = if (uiState.gameInstalled) "Installed" else "Not installed",
+                        text = if (uiState.gameInstalled) "installed" else "not installed",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (uiState.gameInstalled) {
+                        Text(
+                            text = "Source ${uiState.sourceSize} · Bundle ${uiState.bundleSize}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Text(
                     text = "v${uiState.versionName}",
@@ -109,17 +138,23 @@ private fun HomeContent(
 
         Spacer(Modifier.height(32.dp))
 
-        // Enabled on purpose: the game starts with its defaults until the install flow exists.
+        // Play only once the game files are installed; until then the button leads to Install.
         Button(
-            onClick = onPlay,
+            onClick = if (uiState.gameInstalled) onPlay else onInstall,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),
             shape = MaterialTheme.shapes.large,
         ) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+            Icon(
+                imageVector = if (uiState.gameInstalled) Icons.Filled.PlayArrow else Icons.Filled.Add,
+                contentDescription = null,
+            )
             Spacer(Modifier.width(8.dp))
-            Text("Play", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = if (uiState.gameInstalled) "Play" else "Install game files",
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
 
         Spacer(Modifier.height(12.dp))
@@ -158,9 +193,12 @@ private fun HomeContentPreview() {
             uiState = HomeUiState(
                 versionName = "0.1.0",
                 gameInstalled = false,
+                sourceSize = "0.0 MiB",
+                bundleSize = "0.0 MiB",
                 deviceInfo = "Pixel 9 · Android 16 (API 36)",
             ),
             onPlay = {},
+            onInstall = {},
         )
     }
 }

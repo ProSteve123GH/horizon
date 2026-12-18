@@ -2,37 +2,61 @@ package dev.horizon.android.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.horizon.android.data.GameFilesRepository
+import dev.horizon.android.data.formatMiB
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Holds the Home screen's state.
  *
  * It takes plain values rather than a Context: the screen reads the package and device
- * information and passes it in through [factory].
+ * information and passes it in through [factory], with the game files as a repository.
  */
 class HomeViewModel(
     versionName: String,
     deviceInfo: String,
+    gameFiles: GameFilesRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         HomeUiState(
             versionName = versionName,
-            // Nothing installs or detects game files yet.
-            gameInstalled = false,
+            // One file check, cheap enough for the main thread.
+            gameInstalled = gameFiles.prepared,
+            sourceSize = formatMiB(0L),
+            bundleSize = formatMiB(0L),
             deviceInfo = deviceInfo,
         ),
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    init {
+        // The sizes walk whole folders, so they are read off the main thread.
+        viewModelScope.launch {
+            val (source, bundle) = withContext(Dispatchers.IO) {
+                formatMiB(gameFiles.sourceBytes) to formatMiB(gameFiles.bundleBytes)
+            }
+            _uiState.update { it.copy(sourceSize = source, bundleSize = bundle) }
+        }
+    }
+
     companion object {
-        fun factory(versionName: String, deviceInfo: String): ViewModelProvider.Factory =
+        fun factory(
+            versionName: String,
+            deviceInfo: String,
+            gameFiles: GameFilesRepository,
+        ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { HomeViewModel(versionName, deviceInfo) }
+                initializer { HomeViewModel(versionName, deviceInfo, gameFiles) }
             }
     }
 }

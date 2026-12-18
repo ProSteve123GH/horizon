@@ -1,0 +1,97 @@
+package dev.horizon.android.feature.install
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import dev.horizon.android.data.GameFilesRepository
+import dev.horizon.android.data.formatMiB
+import dev.horizon.android.data.recursiveBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** One folder the installer manages, as the screen shows it. */
+data class InstallEntry(
+    /** What the folder holds. */
+    val label: String,
+    /** Where it is. */
+    val path: String,
+    /** Whether the folder exists. */
+    val exists: Boolean,
+    /** Whether the game can use it as is: only the resources bundle can. */
+    val prepared: Boolean,
+    /** Its size in MiB, 0.0 when it is empty or missing. */
+    val size: String,
+)
+
+/** Everything the Install screen draws. */
+data class InstallUiState(
+    /** The folders, in display order. */
+    val entries: List<InstallEntry> = emptyList(),
+    /** Whether the prepared bundle is ready, so the game can start. */
+    val prepared: Boolean = false,
+    /** Whether a filesystem read is in flight. */
+    val loading: Boolean = true,
+)
+
+/** Holds the Install screen's state, read from [GameFilesRepository] off the main thread. */
+class InstallViewModel(
+    private val gameFiles: GameFilesRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(InstallUiState())
+    val uiState: StateFlow<InstallUiState> = _uiState.asStateFlow()
+
+    private var refreshJob: Job? = null
+
+    init {
+        refresh()
+    }
+
+    /** Re-reads the folders from the filesystem. */
+    fun refresh() {
+        // A slower older read must not overwrite a newer one.
+        refreshJob?.cancel()
+        _uiState.value = _uiState.value.copy(loading = true)
+        refreshJob = viewModelScope.launch {
+            val state = withContext(Dispatchers.IO) { read() }
+            _uiState.value = state
+        }
+    }
+
+    private fun read(): InstallUiState {
+        val paths = gameFiles.paths
+        return InstallUiState(
+            entries = listOf(
+                entry("Source", paths.source),
+                entry("Bundle", paths.bundle, prepared = paths.prepared()),
+                entry("Game", paths.game),
+                entry("Home", paths.home),
+            ),
+            prepared = gameFiles.prepared,
+            loading = false,
+        )
+    }
+
+    private fun entry(label: String, folder: File, prepared: Boolean = false) = InstallEntry(
+        label = label,
+        path = folder.path,
+        exists = folder.exists(),
+        prepared = prepared,
+        size = formatMiB(folder.recursiveBytes()),
+    )
+
+    companion object {
+        fun factory(gameFiles: GameFilesRepository): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { InstallViewModel(gameFiles) }
+            }
+    }
+}
