@@ -1,0 +1,37 @@
+// Horizon's Compose design system: the theme every launcher screen draws with.
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace 'dev.horizon.android.designsystem'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 28
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+// Keep Gradle artifacts out of the source tree; .local/ is gitignored.
+layout.buildDirectory = file('../../../.local/android/designsystem-build')
+
+dependencies {
+    implementation platform(libs.compose.bom)
+    implementation libs.compose.ui
+    implementation libs.compose.material3
+}

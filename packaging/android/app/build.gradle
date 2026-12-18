@@ -1,0 +1,68 @@
+// The launcher APK: Compose UI in the main process, the NativeActivity game in ":game".
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace 'dev.horizon.android'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'dev.horizon.android'
+        minSdk 28
+        targetSdk 35
+        versionCode 1
+        versionName '0.1.0'
+        // Only arm64 is built so far (CI cross-compiles aarch64-linux-android).
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    buildFeatures {
+        compose true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            // CI copies libhorizon_android.so into jniLibs/arm64-v8a/ before invoking Gradle.
+            jniLibs.srcDirs = ['../jniLibs']
+        }
+    }
+
+    packaging {
+        // Extract the .so at install time instead of loading it from inside the APK:
+        // NativeActivity's loader and the game's runtime dlopen expect a real file.
+        jniLibs { useLegacyPackaging = true }
+    }
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+// Keep the APK at the path the android workflow uploads (../../.local/... from here is
+// packaging/.local, so the repo-root .local needs one more level).
+layout.buildDirectory = file('../../../.local/android/gradle-build')
+
+dependencies {
+    implementation platform(libs.compose.bom)
+    implementation libs.compose.ui
+    implementation libs.compose.ui.tooling.preview
+    implementation libs.compose.material3
+    implementation libs.compose.material.icons.core
+    implementation libs.activity.compose
+    implementation libs.navigation.compose
+    implementation libs.lifecycle.runtime.compose
+    implementation libs.lifecycle.viewmodel.compose
+    implementation libs.core.ktx
+
+    implementation project(':core')
+    implementation project(':designsystem')
+}

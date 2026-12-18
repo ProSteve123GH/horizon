@@ -1,0 +1,15 @@
+// Plain Kotlin/JVM code the launcher shares: no Android APIs in here.
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+
+kotlin {
+    jvmToolchain(17)
+}
+
+// Keep Gradle artifacts out of the source tree; .local/ is gitignored.
+layout.buildDirectory = file('../../../.local/android/core-build')
+
+dependencies {
+    testImplementation(libs.junit)
+}

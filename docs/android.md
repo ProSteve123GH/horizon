@@ -41,8 +41,11 @@ This branch adds:
   down and exits, `game/runtime/loading_screen.rs` saves a started game and exits (a load in progress
   has no world), and `game/runtime/split/mod.rs` passes the event to every splitscreen player. The
   engine starts once per process, so it cannot resume: `android_main` exits when the game ends.
-- `packaging/android`: a minimal NativeActivity Gradle project (manifest, `build.gradle`,
-  `settings.gradle`, `gradle.properties`), with no launcher UI and no Java or Kotlin code.
+- `packaging/android`: the Android launcher, a multi-module Kotlin Gradle project. `:app` is the
+  Jetpack Compose launcher UI (Material 3, a Home screen with the game-file status and a Play
+  button) around the game's `GameActivity`, a NativeActivity in the `:game` process that loads
+  `libhorizon_android.so`; `:core` is plain Kotlin/JVM code shared with the launcher, and
+  `:designsystem` is its Compose theme.
 
 ## Build
 
@@ -66,6 +69,12 @@ The APK is written under `.local/android/gradle-build/outputs/apk/debug/`.
 `.github/workflows/android.yml` does all of this on push and pull request to `android` (and by
 hand), with JDK 17 and Gradle 8.14, and uploads `horizon-android-debug-apk`.
 
+`assembleDebug` builds all three modules: the Compose launcher in `:app`, the theme in
+`:designsystem` and the shared Kotlin/JVM code in `:core`. `:core`'s JUnit tests run with
+`gradle --project-dir packaging/android :core:test` (the workflow does not run them yet). The
+launcher is a Compose app; the game is still the `:game` NativeActivity that loads
+`libhorizon_android.so`.
+
 The desktop commands in [AGENTS.md](../AGENTS.md) are unchanged and still need only the host
 toolchain: the Android pieces are behind `cfg(target_os = "android")`, and the `horizon-android`
 crate is empty elsewhere.
@@ -86,7 +95,9 @@ crate is empty elsewhere.
 - Prepared Minecraft resources on the device: the game expects a prepared 26.3 bundle
   (`horizon-prepare`'s output), and `android_main` only looks for it. The old fork downloaded or
   imported it in its Compose launcher.
-- The launcher and UI: `packaging/android` is the game alone, with no launcher screen.
+- The launcher's install flow: the Home screen shows the game-file status and a Play button, but
+  nothing downloads or verifies the 26.3 resources yet, so Play starts the game with whatever
+  `android_main` finds. "Open logs" is disabled and the bottom bar has only Home.
 - Lifecycle resume without restarting the process: today a resume starts a fresh game, because the
   engine starts once per process (`crates/horizon-android/src/lib.rs`).
 - On-device testing: nothing has run on a device yet.

@@ -1,4 +1,7 @@
-// Single-module Android project for the Horizon game APK.
+// The Android launcher, in three Gradle modules plus the game:
+// :app is the launcher UI (Jetpack Compose), :designsystem its Material 3 theme, :core plain
+// Kotlin/JVM code shared with it. The game itself is the NativeActivity in :app (".game.GameActivity").
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
 rootProject.name = 'HorizonAndroid'
+include ':app', ':core', ':designsystem'
