@@ -1,7 +1,6 @@
 // The launcher APK: Compose UI in the main process, the NativeActivity game in ":game".
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -21,7 +20,7 @@ def releaseKeystore = file(keySetting('ANDROID_RELEASE_KEYSTORE', '../../../.loc
 
 android {
     namespace 'dev.horizon.android'
-    compileSdk 36
+    compileSdk 37
 
     defaultConfig {
         applicationId 'dev.horizon.android'
@@ -82,10 +81,6 @@ android {
         // NativeActivity's loader and the game's runtime dlopen expect a real file.
         jniLibs { useLegacyPackaging = true }
     }
-}
-
-kotlin {
-    jvmToolchain(17)
 }
 
 // Keep the APK at the path the android workflow uploads (../../.local/... from here is

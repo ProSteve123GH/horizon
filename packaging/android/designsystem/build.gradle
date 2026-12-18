@@ -1,13 +1,12 @@
 // Horizon's Compose design system: the theme every launcher screen draws with.
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
 android {
     namespace 'dev.horizon.android.designsystem'
-    compileSdk 36
+    compileSdk 37
 
     defaultConfig {
         minSdk 28
@@ -21,10 +20,6 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-}
-
-kotlin {
-    jvmToolchain(17)
 }
 
 // Keep Gradle artifacts out of the source tree; .local/ is gitignored.

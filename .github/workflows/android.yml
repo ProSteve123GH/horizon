@@ -97,7 +97,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
         with:
-          gradle-version: '8.14'
+          gradle-version: '9.9.4'
       - name: Assemble the debug APK
         env:
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
@@ -131,8 +131,8 @@ jobs:
             sdkmanager=$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
           fi
           yes | "$sdkmanager" --licenses > /dev/null || true
-          # compileSdk 36 may want the matching build tools next to the 35 ones.
-          "$sdkmanager" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+          # compileSdk 37, with AGP 9.5's build tools 36 next to the older 35 ones.
+          "$sdkmanager" "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0"
           gradle --project-dir packaging/android --no-daemon :core:test assembleDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

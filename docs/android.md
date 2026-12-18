@@ -67,13 +67,13 @@ gradle --project-dir packaging/android assembleDebug
 
 The APK is written under `.local/android/gradle-build/outputs/apk/debug/`.
 `.github/workflows/android.yml` does all of this on push and pull request to `android` (and by
-hand), with JDK 17 and Gradle 8.14, and uploads `horizon-android-debug-apk`.
+hand), with JDK 17 and Gradle 9.9.4, and uploads `horizon-android-debug-apk`.
 
 `assembleDebug` builds all three modules: the Compose launcher in `:app`, the theme in
 `:designsystem` and the shared Kotlin/JVM code in `:core`. `:core`'s JUnit tests run with
-`gradle --project-dir packaging/android :core:test` (the workflow does not run them yet). The
-launcher is a Compose app; the game is still the `:game` NativeActivity that loads
-`libhorizon_android.so`.
+`gradle --project-dir packaging/android :core:test`, which the workflow runs alongside
+`assembleDebug`. The launcher is a Compose app; the game is still the `:game` NativeActivity that
+loads `libhorizon_android.so`.
 
 The desktop commands in [AGENTS.md](../AGENTS.md) are unchanged and still need only the host
 toolchain: the Android pieces are behind `cfg(target_os = "android")`, and the `horizon-android`
