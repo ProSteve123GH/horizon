@@ -6,7 +6,13 @@ plugins {
 
 android {
     namespace 'dev.horizon.android.designsystem'
-    compileSdk 37
+    // API 37 ships as a minor-versioned platform (android-37.0): name the minor level,
+    // or AGP looks for a platform directory named android-37 that sdkmanager never makes.
+    compileSdk {
+        version = release(37) {
+            it.minorApiLevel = 0
+        }
+    }
 
     defaultConfig {
         minSdk 28

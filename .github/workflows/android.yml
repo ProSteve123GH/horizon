@@ -132,7 +132,7 @@ jobs:
           fi
           yes | "$sdkmanager" --licenses > /dev/null || true
           # compileSdk 37, with AGP 9.5's build tools 36 next to the older 35 ones.
-          "$sdkmanager" "platforms;android-37" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0"
+          "$sdkmanager" "platforms;android-37.0" "platforms;android-36" "build-tools;36.0.0" "build-tools;35.0.0"
           gradle --project-dir packaging/android --no-daemon :core:test assembleDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
