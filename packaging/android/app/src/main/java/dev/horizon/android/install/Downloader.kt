@@ -80,10 +80,10 @@ class Downloader {
                 part.delete()
                 throw IOException("HTTP $code for $url")
             }
-            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL_CONTENT) {
+            if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
                 throw IOException("HTTP $code for $url")
             }
-            val append = code == HttpURLConnection.HTTP_PARTIAL_CONTENT && existing > 0L
+            val append = code == HttpURLConnection.HTTP_PARTIAL && existing > 0L
             if (!append) part.delete()
             val start = if (append) existing else 0L
             val length = connection.contentLengthLong
