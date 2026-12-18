@@ -74,6 +74,7 @@ class PackTests(unittest.TestCase):
                     "facts.json",
                     "horizon-prepare.json",
                     "horizon-resources.json",
+                    "research-lock.json",
                     "worldgen/blocks/b.nbt",
                     "worldgen/noise/a.json",
                 ])

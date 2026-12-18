@@ -12,9 +12,9 @@ A run downloads the pinned version's client jar, server jar, asset index, asset 
 Linux libraries from Mojang's public servers into the official launcher layout under
 --minecraft-dir (only files that are missing or fail their checksum are downloaded again),
 prepares the resources with the workspace preparer into --prepared, and packs the engine data
-into the --engine-data zip. Preparation is skipped when the prepared folder's
-horizon-prepare.json names this checkout's OUTPUT_VERSION and a stamp beside it records the
-same research lock.
+and research-lock.json into the --engine-data zip. Preparation is skipped when the prepared
+folder's horizon-prepare.json names this checkout's OUTPUT_VERSION and a stamp beside it
+records the same research lock.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -181,8 +181,9 @@ def prepare(version, minecraft, prepared, java_home):
 
 
 def pack(prepared, engine_data):
-    """Writes engine-data.zip: the prepared folder's top-level files but asset-index.json, and
-    the worldgen/ and biome-parameters/ folders, sorted, with fixed timestamps."""
+    """Writes engine-data.zip: the prepared folder's top-level files but asset-index.json, the
+    worldgen/ and biome-parameters/ folders, and research-lock.json at the root (the installer
+    library reads it from the engine root), sorted, with fixed timestamps."""
     if not (prepared / "horizon-resources.json").is_file():
         raise FileNotFoundError(f"{prepared} is not prepared: run without --bundle-only first")
     members = []
@@ -198,8 +199,12 @@ def pack(prepared, engine_data):
     engine_data.parent.mkdir(parents=True, exist_ok=True)
     temporary = engine_data.with_name(engine_data.name + ".partial")
     with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
-        for path in members:
-            info = zipfile.ZipInfo(path.relative_to(prepared).as_posix(), FIXED_TIME)
+        entries = [(path.relative_to(prepared).as_posix(), path) for path in members]
+        # The installer library reads research-lock.json from the engine root: it is Horizon's
+        # own file, not Mojang data, so it comes from the repository, not the prepared folder.
+        entries.append((LOCK.name, LOCK))
+        for name, path in sorted(entries):
+            info = zipfile.ZipInfo(name, FIXED_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.create_system = 3  # Unix, on every host: the same bytes
             info.external_attr = 0o644 << 16

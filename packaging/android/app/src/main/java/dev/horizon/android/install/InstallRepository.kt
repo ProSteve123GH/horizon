@@ -24,6 +24,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicLong
+import java.util.zip.ZipFile
 
 /**
  * Downloads or imports the official 26.3 game files into [InstallPaths.source], and imports a
@@ -170,9 +171,12 @@ class InstallRepository(
             if (!engineData.isFile && !extractEngineData(engineData)) {
                 return@start
             }
+            // The installer library reads research-lock.json from the engine root.
+            val engineRoot = File(paths.engine, ENGINE_ROOT)
+            extractResearchLock(engineData, engineRoot)
             val request = JSONObject()
                 .put("schema", 1)
-                .put("root", File(paths.engine, "root").absolutePath)
+                .put("root", engineRoot.absolutePath)
                 .put("minecraftDir", paths.source.absolutePath)
                 .put("engineData", engineData.absolutePath)
                 .put("output", paths.bundle.absolutePath)
@@ -217,6 +221,22 @@ class InstallRepository(
         } catch (e: FileNotFoundException) {
             _state.value = InstallState.Failed("engine data is not baked into this build yet")
             false
+        }
+    }
+
+    /**
+     * Copies research-lock.json out of [engineData] into [root], where the installer library
+     * reads it. Engine data baked before the lock was packed has no such entry: that is skipped.
+     */
+    private suspend fun extractResearchLock(engineData: File, root: File) {
+        withContext(Dispatchers.IO) {
+            ZipFile(engineData).use { zip ->
+                val entry = zip.getEntry(RESEARCH_LOCK) ?: return@use
+                root.mkdirs()
+                zip.getInputStream(entry).use { input ->
+                    File(root, RESEARCH_LOCK).outputStream().use { output -> input.copyTo(output) }
+                }
+            }
         }
     }
 
@@ -277,6 +297,12 @@ class InstallRepository(
 
         /** The engine data baked into the APK, unpacked into [InstallPaths.engine]. */
         private const val ENGINE_DATA = "engine-data.zip"
+
+        /** The folder under [InstallPaths.engine] the installer library's root files go to. */
+        private const val ENGINE_ROOT = "root"
+
+        /** Horizon's research lock, packed in [ENGINE_DATA] and read by the installer from the root. */
+        private const val RESEARCH_LOCK = "research-lock.json"
 
         private const val OBJECTS_URL = "https://resources.download.minecraft.net"
     }
