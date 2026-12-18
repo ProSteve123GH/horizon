@@ -678,10 +678,13 @@ impl ApplicationHandler for Game<'_> {
         self.previous = Instant::now();
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        // Touch is not a pointer or a key: the touch controls take it, and the
-        // rest of the window path has nothing to do with it.
+        // Touch is not a pointer or a key: while the touch controls are drawn,
+        // they take it, and the rest of the window path has nothing to do with
+        // it. Elsewhere it falls through, as on any other platform.
         #[cfg(target_os = "android")]
-        if let WindowEvent::Touch(touch) = &event {
+        if let WindowEvent::Touch(touch) = &event
+            && self.touch_controls_drawn()
+        {
             if !self.scripted_run() && !self.unclaimed_window {
                 let touch = *touch;
                 self.with_user_input(true, |game| game.touch_window_event(touch));
@@ -802,21 +805,58 @@ impl ApplicationHandler for Game<'_> {
     }
 }
 
+/// What a touch button token acts as: a key code, a mouse button, or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+enum TouchTarget {
+    Key(winit::keyboard::KeyCode),
+    Mouse(winit::event::MouseButton),
+    None,
+}
+
+/// A touch button token's target: an `action:` token names a mapping and acts
+/// as what that mapping is bound to now, while any other token is a key name
+/// itself.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+fn touch_target(token: &str, keys: &horizon_client::keybinds::KeyBinds) -> TouchTarget {
+    let bound = match token.strip_prefix("action:") {
+        Some(action) => keys.get(action),
+        None => token,
+    };
+    if let Some(code) = horizon_client::keybinds::key_code(bound) {
+        TouchTarget::Key(code)
+    } else if let Some(button) = horizon_client::keybinds::mouse_button(bound) {
+        TouchTarget::Mouse(button)
+    } else {
+        TouchTarget::None
+    }
+}
+
 /// The Android touch controls: winit's touch events in, and what they make
 /// (a camera drag, key presses, pad state) through the paths the mouse, the
 /// keyboard and the pad already take.
 #[cfg(target_os = "android")]
 impl Game<'_> {
-    /// The surface the touch points are in: the renderer's, or the window's
-    /// before one exists.
+    /// Whether the touch controls are drawn: over the in-game HUD, with a
+    /// player and no title or screen over it.
+    fn touch_controls_drawn(&self) -> bool {
+        self.title.is_none()
+            && self.screen == Screen::Playing
+            && self.player.is_some()
+            && !self.screen_over_playing()
+    }
+
+    /// The surface the touch points are in: the window's physical pixels,
+    /// which the touch events are in, or the renderer's before a window
+    /// exists.
     fn touch_surface_size(&self) -> [u32; 2] {
-        if let Some(renderer) = &self.renderer {
-            return [renderer.config.width, renderer.config.height];
-        }
-        self.window.as_ref().map_or([1, 1], |window| {
+        if let Some(window) = &self.window {
             let size = window.inner_size();
-            [size.width, size.height]
-        })
+            return [size.width, size.height];
+        }
+        self.renderer
+            .as_ref()
+            .map_or([1, 1], |renderer| [renderer.config.width, renderer.config.height])
     }
 
     /// The touch controls, made from this player's layout on first use, with
@@ -885,41 +925,33 @@ impl Game<'_> {
     /// A touch button's key or action token, through what a window key does:
     /// the game's mappings, then the mods' mappings and hooks.
     fn touch_key(&mut self, token: &str, pressed: bool) {
-        // An action button names a mapping, not a key: it acts as what that
-        // mapping is bound to now.
-        let bound = match token.strip_prefix("action:") {
-            Some(action) => self.settings.keys.get(action),
-            None => token,
-        };
-        let key = horizon_client::keybinds::key_code(bound);
-        let button = horizon_client::keybinds::mouse_button(bound);
-        if let Some(code) = key {
-            if let Err(error) = self.mapped_key_event(code, pressed, false) {
-                log::warn!("Horizon: touch key {token}: {error}");
+        match touch_target(token, &self.settings.keys) {
+            TouchTarget::Key(code) => {
+                if let Err(error) = self.mapped_key_event(code, pressed, false) {
+                    log::warn!("Horizon: touch key {token}: {error}");
+                }
+                let action = if pressed {
+                    mod_api::KeyAction::Press
+                } else {
+                    mod_api::KeyAction::Release
+                };
+                let name = horizon_client::keybinds::key_name(code);
+                let raw = horizon_client::keybinds::raw_key_code(PhysicalKey::Code(code));
+                self.key_input(name, name, raw, action, glfw_modifiers(self.modifiers));
             }
-            let action = if pressed {
-                mod_api::KeyAction::Press
-            } else {
-                mod_api::KeyAction::Release
-            };
-            let name = horizon_client::keybinds::key_name(code);
-            let raw = horizon_client::keybinds::raw_key_code(PhysicalKey::Code(code));
-            self.key_input(name, name, raw, action, glfw_modifiers(self.modifiers));
-        } else if let Some(button) = button {
-            self.mod_mappings_button(button, pressed);
-            if let Err(error) = self.mouse_mapping(button, pressed, Source::Keyboard) {
-                log::warn!("Horizon: touch mouse button {button:?}: {error}");
+            TouchTarget::Mouse(button) => {
+                self.mod_mappings_button(button, pressed);
+                if let Err(error) = self.mouse_mapping(button, pressed, Source::Keyboard) {
+                    log::warn!("Horizon: touch mouse button {button:?}: {error}");
+                }
             }
+            TouchTarget::None => {}
         }
     }
 
     /// Draws the touch controls over the in-game HUD.
     pub(super) fn draw_touch_controls(&mut self, batch: &mut horizon_client::hud::HudBatch) {
-        if self.title.is_some()
-            || self.screen != Screen::Playing
-            || self.player.is_none()
-            || self.screen_over_playing()
-        {
+        if !self.touch_controls_drawn() {
             return;
         }
         self.touch_controls();
@@ -1444,6 +1476,40 @@ mod tests {
             assert_eq!(held_focus(InputOrigin::User, false, &event), None);
             assert!(!locks_out(InputOrigin::User, true, &event));
         }
+    }
+
+    #[test]
+    fn an_action_token_resolves_to_the_jump_bindings_key() {
+        let keys = horizon_client::keybinds::KeyBinds::default();
+        assert_eq!(
+            touch_target("action:key.jump", &keys),
+            TouchTarget::Key(winit::keyboard::KeyCode::Space)
+        );
+    }
+
+    #[test]
+    fn a_key_token_names_its_key() {
+        let keys = horizon_client::keybinds::KeyBinds::default();
+        assert_eq!(
+            touch_target("key.keyboard.space", &keys),
+            TouchTarget::Key(winit::keyboard::KeyCode::Space)
+        );
+    }
+
+    #[test]
+    fn a_mouse_bound_mapping_is_a_mouse_target() {
+        let mut keys = horizon_client::keybinds::KeyBinds::default();
+        keys.set("key.attack", "key.mouse.left");
+        assert_eq!(
+            touch_target("action:key.attack", &keys),
+            TouchTarget::Mouse(winit::event::MouseButton::Left)
+        );
+    }
+
+    #[test]
+    fn an_unknown_token_is_no_target() {
+        let keys = horizon_client::keybinds::KeyBinds::default();
+        assert_eq!(touch_target("key.keyboard.zzz", &keys), TouchTarget::None);
     }
 
     #[test]

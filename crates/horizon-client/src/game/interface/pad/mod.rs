@@ -445,6 +445,24 @@ impl Game<'_> {
         }
     }
 
+    /// Android's touch controls as this tick's pad state: read only while the
+    /// controls are drawn, and cleared otherwise so a latched press can't fire
+    /// when they return.
+    #[cfg(target_os = "android")]
+    fn poll_touch_state(&mut self) -> PadState {
+        let drawn = self.screen == Screen::Playing
+            && !self.screen_over_playing()
+            && self.title.is_none();
+        match self.touch.as_mut() {
+            Some(touch) if drawn => touch.poll_state(),
+            Some(touch) => {
+                touch.clear();
+                PadState::default()
+            }
+            None => PadState::default(),
+        }
+    }
+
     /// Once per loop iteration: read the pads and act on button changes.
     pub(super) fn poll_pads(&mut self, event_loop: &dyn EventLoopCtl) {
         self.pad.virtual_input = self.pad.injected != PadState::default();
@@ -456,10 +474,14 @@ impl Game<'_> {
             self.pad_cancel_inputs(event_loop);
         }
         self.pad.context = Some(context);
-        // A registered input source drives in the pad modules' place: they read no pad and act on
-        // nothing, as when controllers are off, so a pad's events can't disagree with what the
-        // source answers.
-        if !self.settings.controller.enabled || self.input_source.is_some() {
+        // Android's touch controls are this player's pad too: read them before the hardware
+        // gate below, only while the controls are drawn. A press latched elsewhere is cleared,
+        // so it can't fire on return.
+        #[cfg(target_os = "android")]
+        let touch = self.poll_touch_state();
+        // A registered input source drives in the pad modules' place: they read no pad and act
+        // on nothing, so a pad's events can't disagree with what the source answers.
+        if self.input_source.is_some() {
             self.pad_output_off();
             self.pad_cancel_inputs(event_loop);
             // The radial menu closed with the pad: its overlay fades out, as for a cancel.
@@ -475,12 +497,25 @@ impl Game<'_> {
             }
             return;
         }
+        // Controllers off: no hardware pad is read, but the touch controls still act as the pad
+        // they draw. Only the hardware's output and held input are dropped; the rest below runs
+        // on the touch state alone.
+        let controllers = self.settings.controller.enabled;
+        if !controllers {
+            self.pad_output_off();
+            // The radial menu closed with the pad: its overlay fades out, as for a cancel.
+            self.pad
+                .radial_look
+                .observe(None, std::time::Instant::now());
+            self.pad.taps_kept.reset();
+            self.pad.in_use = false;
+        }
         let hardware = match self.pad.feed {
             // A scripted run leaves the person's pad at rest and unread, as the window drops
             // their keys and mouse: a read makes a newly touched pad the active one, which lets
             // go of the run's A held in a menu. A held button lets go as the run starts and is
             // held again after it.
-            _ if self.scripted_run() => None,
+            _ if self.scripted_run() || !controllers => None,
             Some(state) => Some(state),
             None => Some(self.pad.read()),
         };
@@ -503,8 +538,13 @@ impl Game<'_> {
             hardware
         };
         // A person's pad, for `input-log` and the repro recording; the virtual
-        // pad is an agent's `pad` line and is recorded as that.
-        let hardware_edges = self.pad.hardware_edges(hardware);
+        // pad is an agent's `pad` line and is recorded as that. With controllers
+        // off no hardware is read, so its last state is kept for the return.
+        let hardware_edges = if controllers {
+            self.pad.hardware_edges(hardware)
+        } else {
+            Vec::new()
+        };
         let physical_press = hardware_edges.iter().any(|(_, down)| *down);
         for (button, down) in hardware_edges {
             self.note_input(
@@ -515,20 +555,24 @@ impl Game<'_> {
                 },
             );
         }
-        for change in std::mem::take(&mut self.pad.connections) {
-            self.pad_connection_notice(change);
+        if controllers {
+            for change in std::mem::take(&mut self.pad.connections) {
+                self.pad_connection_notice(change);
+            }
+            self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
+            self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
         }
-        self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
-        self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
-        let mut state = hardware.merge(&self.pad.injected);
+        // The virtual pad is a pad module's own input: with controllers off it
+        // acts on nothing, as before, while the touch controls still do.
+        let mut state = if controllers {
+            hardware.merge(&self.pad.injected)
+        } else {
+            PadState::default()
+        };
         // Android's touch controls are this player's pad beside the hardware:
         // their state joins it before the edges are read, once a poll.
         #[cfg(target_os = "android")]
         {
-            let touch = self
-                .touch
-                .as_mut()
-                .map_or_else(PadState::default, |touch| touch.poll_state());
             // A scripted run leaves the person's input out, as it does their pad.
             if !self.scripted_run() {
                 state = state.merge(&touch);
@@ -584,7 +628,10 @@ impl Game<'_> {
         self.pad.state = state;
         self.pad_radial_frame();
         self.pad_drop_frame();
-        self.pad_output_frame();
+        // No pad output opens while controllers are off: `pad_output_off` dropped it.
+        if controllers {
+            self.pad_output_frame();
+        }
         let ticking = self.title.is_none() && self.screen == Screen::Playing && !self.pause;
         let mut due = Vec::new();
         for button in std::mem::take(&mut self.pad.late_releases) {
@@ -709,6 +756,13 @@ impl Game<'_> {
     /// the virtual pad (a script can't focus the window).
     fn pad_focused(&self) -> bool {
         self.pad_has_window() || self.pad.virtual_input
+    }
+
+    /// Whether pad input counts. The Controller option gates hardware pads;
+    /// the Android touch controls are not one, and stay usable with the option
+    /// off (their own settings decide what they show).
+    fn pad_input_enabled(&self) -> bool {
+        self.settings.controller.enabled || cfg!(target_os = "android")
     }
 
     /// The window has focus, or the player lets the pad play without it (Play in Background).
@@ -952,8 +1006,7 @@ impl Game<'_> {
     }
 
     fn pad_move_axes(&self) -> Option<[f32; 2]> {
-        let settings = &self.settings.controller;
-        if !settings.enabled
+        if !self.pad_input_enabled()
             || self.pad_in_menu()
             || !self.pad_focused()
             || (self.pad_radial_captures() && self.pad_radial_selects(0))
@@ -1039,7 +1092,7 @@ impl Game<'_> {
     /// The right stick turns the view, once per frame (`Entity.turn`).
     pub(super) fn pad_look(&mut self, seconds: f32) {
         let settings = &self.settings.controller;
-        if !settings.enabled
+        if !self.pad_input_enabled()
             || self.pad_in_menu()
             || self.player.is_none()
             || !self.pad_focused()

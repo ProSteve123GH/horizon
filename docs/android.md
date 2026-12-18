@@ -12,7 +12,10 @@ Already in the tree:
 
 - `horizon-client-render`: the touch-control state machine (`touch.rs`, `touch/`), the keypad
   profile (`keypad.rs`) and the Android controller and input runtime (`android_gamepad.rs`,
-  `android_runtime.rs`). They are pure logic with tests; no window event feeds them yet.
+  `android_runtime.rs`). The touch controls now take Android's window touches while they are
+  drawn in gameplay (`game/runtime/window_handler.rs`), and their pad state is polled beside
+  the controller's (`game/interface/pad/mod.rs`); the keypad profile and the controller
+  runtime are still pure logic with tests.
 - `horizon-client-input`: Android branches in `clipboard.rs` (no system clipboard: the text the
   game copied stays available in memory) and `keybinds.rs` (winit's unmodified-key and scancode
   extensions are not available on Android).
@@ -74,9 +77,12 @@ crate is empty elsewhere.
   (`horizon-client/Cargo.toml`), and `horizon-dualsense` reaches hidapi, which needs libudev that
   Android does not have (`.github/workflows/android.yml`). The Starling-derived `android_gamepad`
   decodes Android's own controller events and is the path for pads.
-- Touch input wiring into the game runtime: `TouchControls` and the input runtime have no winit
-  event source yet, and the merged touch settings have no consumer
-  (`game/native_hooks/touch_buttons.rs`, part 11a).
+- Touch input wiring into the game runtime: touches are taken only while the controls are drawn
+  over gameplay, a drag turns the view, a button presses its bound key or mouse button, and the
+  pad state merges even with the Controller option off. The chat, settings, debug and
+  perspective buttons are still inert, inventory mode is not wired, and tap-to-aim details
+  remain; the controls' settings are not refreshed after a rebind, and they do not yet read the
+  player's state (flying, swimming, sneaking) (`game/native_hooks/touch_buttons.rs`, part 11a).
 - Prepared Minecraft resources on the device: the game expects a prepared 26.3 bundle
   (`horizon-prepare`'s output), and `android_main` only looks for it. The old fork downloaded or
   imported it in its Compose launcher.

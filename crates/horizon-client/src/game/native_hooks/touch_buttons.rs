@@ -48,9 +48,10 @@ impl Game<'_> {
     fn resolve_touch_key(&self, owner: &str, id: &str) -> Option<String> {
         self.mod_key(owner, id).map(|(key, _)| key)
     }
-    /// The touch layout as part 11a (game wiring of the touch stack) will feed
-    /// it to `TouchControls`, instead of the player's raw saved layout.
-    #[allow(dead_code)] // Part 11a is the consumer; nothing calls this yet.
+    /// The touch layout as the game feeds it to `TouchControls`, instead of the
+    /// player's raw saved layout.
+    // The Android runtime (`game/runtime/window_handler.rs`) is the only caller.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(in crate::game) fn merged_touch_settings(&self) -> TouchSettings {
         merge_touch_settings(
             &self.touch_settings,
