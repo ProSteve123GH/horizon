@@ -433,8 +433,11 @@ impl Game<'_> {
         self.finish_profile();
         // The client's last moment: its world is left and saved, its options and
         // resources are still held. A dedicated server and a splitscreen guest skip
-        // it, as `client_setup` does.
-        if self.options.is_client_start() {
+        // it, as `client_setup` does. The hook runs once per process: on Android,
+        // `suspended` shuts down and winit then delivers `LoopExiting`, which shuts
+        // down again.
+        if self.options.is_client_start() && !self.client_stopped {
+            self.client_stopped = true;
             self.native_client_stopping();
         }
     }
@@ -770,6 +773,14 @@ impl ApplicationHandler for Game<'_> {
     }
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.idle(event_loop);
+    }
+    /// Android is destroying the activity or ending the process: save and leave, as on
+    /// exit. The engine starts once per process, so the resume starts a new one.
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        self.shut_down();
+        log::info!("Android suspended the game: it saved before leaving");
+        event_loop.exit();
     }
     /// The application is ending. On macOS, Quit (Cmd+Q) ends it through
     /// applicationWillTerminate without a CloseRequested; vanilla's GLFW

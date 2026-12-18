@@ -29,4 +29,8 @@ pub fn android_main(app: AndroidApp) {
         resources.into_os_string(),
     ];
     horizon_game::run_main(|| horizon_game::main_with(args));
+    // The engine starts once per process (its hooks are sealed and the code runtime is
+    // set), so this process cannot resume, though Android may call `android_main` again
+    // when the activity comes back: end it here and let a resume start a fresh one.
+    std::process::exit(0);
 }

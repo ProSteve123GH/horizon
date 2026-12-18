@@ -541,6 +541,18 @@ impl ApplicationHandler for App {
             }
         }
     }
+    /// Android is destroying the activity: a game that started saves as it does on exit,
+    /// a load in progress has no world yet.
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        match self {
+            App::Ready(game) => game.suspended(event_loop),
+            App::Loading(_) => {
+                log::info!("Android suspended the game while loading: no world to save")
+            }
+        }
+        event_loop.exit();
+    }
     fn exiting(&mut self, event_loop: &ActiveEventLoop) {
         if let App::Ready(game) = self {
             game.exiting(event_loop);

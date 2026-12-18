@@ -2130,6 +2130,8 @@ struct Game<'a> {
     text_selection: horizon_client::clipboard::AppendSelection,
     /// The world was saved for the application ending (`save_for_exit`).
     saved_for_exit: bool,
+    /// The ClientStopping hook already ran: it is once per process.
+    client_stopped: bool,
     /// A mod's read-only screen hook can queue the primary client's quit.
     client_quit: std::cell::Cell<ClientQuit>,
     pending_save: Option<saving::ClosingSave>,
@@ -12058,6 +12060,7 @@ impl<'a> Game<'a> {
             user_input: Default::default(),
             text_selection: Default::default(),
             saved_for_exit: false,
+            client_stopped: false,
             client_quit: std::cell::Cell::new(ClientQuit::Running),
             pending_save: None,
             pending_dropped_files: Vec::new(),

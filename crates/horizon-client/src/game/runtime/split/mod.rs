@@ -943,6 +943,17 @@ impl ApplicationHandler for Split<'_> {
         }
         self.turn(0);
     }
+
+    /// Android is destroying the activity: every player saves and leaves, as on exit.
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, event_loop: &ActiveEventLoop) {
+        for i in (0..self.players()).rev() {
+            if let Some((player, _)) = self.player(i) {
+                player.suspended(event_loop);
+            }
+        }
+        self.turn(0);
+    }
 }
 
 /// A retained texture alone is not a reason to present a window.
