@@ -1,6 +1,8 @@
 //! winit's `ApplicationHandler` for the game window: window and device events, shutting down,
 //! and the idle step (`about_to_wait`).
 use super::*;
+#[cfg(target_os = "android")]
+use winit::event::{Touch, TouchPhase};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClientQuit {
@@ -676,6 +678,16 @@ impl ApplicationHandler for Game<'_> {
         self.previous = Instant::now();
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // Touch is not a pointer or a key: the touch controls take it, and the
+        // rest of the window path has nothing to do with it.
+        #[cfg(target_os = "android")]
+        if let WindowEvent::Touch(touch) = &event {
+            if !self.scripted_run() && !self.unclaimed_window {
+                let touch = *touch;
+                self.with_user_input(true, |game| game.touch_window_event(touch));
+            }
+            return;
+        }
         let key = if self.window.as_ref().is_some_and(|w| w.id() == id)
             && !self.scripted_run()
             && !self.unclaimed_window
@@ -787,6 +799,133 @@ impl ApplicationHandler for Game<'_> {
     /// window turns it into a window close, so Minecraft.stop saves the world.
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.shut_down();
+    }
+}
+
+/// The Android touch controls: winit's touch events in, and what they make
+/// (a camera drag, key presses, pad state) through the paths the mouse, the
+/// keyboard and the pad already take.
+#[cfg(target_os = "android")]
+impl Game<'_> {
+    /// The surface the touch points are in: the renderer's, or the window's
+    /// before one exists.
+    fn touch_surface_size(&self) -> [u32; 2] {
+        if let Some(renderer) = &self.renderer {
+            return [renderer.config.width, renderer.config.height];
+        }
+        self.window.as_ref().map_or([1, 1], |window| {
+            let size = window.inner_size();
+            [size.width, size.height]
+        })
+    }
+
+    /// The touch controls, made from this player's layout on first use, with
+    /// the viewport kept at the surface size.
+    fn touch_controls(&mut self) -> &mut horizon_client_render::touch::TouchControls {
+        if self.touch.is_none() {
+            let settings = self.merged_touch_settings();
+            // The controls' other fields are private: fill them from Default
+            // rather than a struct literal.
+            self.touch
+                .insert(horizon_client_render::touch::TouchControls::default())
+                .settings = settings;
+        }
+        let size = self.touch_surface_size();
+        if self.touch_size != Some(size) {
+            self.touch_size = Some(size);
+            if let Some(controls) = &mut self.touch {
+                controls.viewport(size[0], size[1]);
+            }
+        }
+        self.touch
+            .as_mut()
+            .expect("the touch controls were just made")
+    }
+
+    /// One touch event from the window.
+    pub(in crate::game) fn touch_window_event(&mut self, touch: Touch) {
+        let size = self.touch_surface_size();
+        let point = [
+            touch.location.x as f32 / size[0].max(1) as f32,
+            touch.location.y as f32 / size[1].max(1) as f32,
+        ];
+        let (started, ended) = match touch.phase {
+            TouchPhase::Started => (true, false),
+            TouchPhase::Moved => (false, false),
+            TouchPhase::Ended | TouchPhase::Cancelled => (false, true),
+        };
+        let (aim, keys) = {
+            let controls = self.touch_controls();
+            let delta = controls.update(touch.id, point, started, ended);
+            (
+                horizon_client_render::touch::camera_delta(
+                    delta,
+                    size[0],
+                    size[1],
+                    &controls.settings,
+                ),
+                controls.key_events(),
+            )
+        };
+        // A drag turns the view as the mouse's and the pad's do: the touch layer
+        // turns in degrees, and `Entity.turn` takes 0.15-degree steps.
+        if aim != [0.0; 2]
+            && self.screen == Screen::Playing
+            && self.title.is_none()
+            && !self.screen_over_playing()
+            && self.player.is_some()
+        {
+            self.look_turn(f64::from(aim[0]) / 0.15, f64::from(aim[1]) / 0.15);
+        }
+        for (token, pressed) in keys {
+            self.touch_key(&token, pressed);
+        }
+    }
+
+    /// A touch button's key or action token, through what a window key does:
+    /// the game's mappings, then the mods' mappings and hooks.
+    fn touch_key(&mut self, token: &str, pressed: bool) {
+        // An action button names a mapping, not a key: it acts as what that
+        // mapping is bound to now.
+        let bound = match token.strip_prefix("action:") {
+            Some(action) => self.settings.keys.get(action),
+            None => token,
+        };
+        let key = horizon_client::keybinds::key_code(bound);
+        let button = horizon_client::keybinds::mouse_button(bound);
+        if let Some(code) = key {
+            if let Err(error) = self.mapped_key_event(code, pressed, false) {
+                log::warn!("Horizon: touch key {token}: {error}");
+            }
+            let action = if pressed {
+                mod_api::KeyAction::Press
+            } else {
+                mod_api::KeyAction::Release
+            };
+            let name = horizon_client::keybinds::key_name(code);
+            let raw = horizon_client::keybinds::raw_key_code(PhysicalKey::Code(code));
+            self.key_input(name, name, raw, action, glfw_modifiers(self.modifiers));
+        } else if let Some(button) = button {
+            self.mod_mappings_button(button, pressed);
+            if let Err(error) = self.mouse_mapping(button, pressed, Source::Keyboard) {
+                log::warn!("Horizon: touch mouse button {button:?}: {error}");
+            }
+        }
+    }
+
+    /// Draws the touch controls over the in-game HUD.
+    pub(super) fn draw_touch_controls(&mut self, batch: &mut horizon_client::hud::HudBatch) {
+        if self.title.is_some()
+            || self.screen != Screen::Playing
+            || self.player.is_none()
+            || self.screen_over_playing()
+        {
+            return;
+        }
+        self.touch_controls();
+        if let Some(controls) = &self.touch {
+            controls.draw(batch, &self.gui.atlas);
+        }
     }
 }
 

@@ -521,6 +521,19 @@ impl Game<'_> {
         self.ui.options.pad_glyphs = Glyphs::of(&self.settings.controller, self.pad.style);
         self.ui.options.pad_driving = self.pad.in_use && self.pad_focus_mode();
         let mut state = hardware.merge(&self.pad.injected);
+        // Android's touch controls are this player's pad beside the hardware:
+        // their state joins it before the edges are read, once a poll.
+        #[cfg(target_os = "android")]
+        {
+            let touch = self
+                .touch
+                .as_mut()
+                .map_or_else(PadState::default, |touch| touch.poll_state());
+            // A scripted run leaves the person's input out, as it does their pad.
+            if !self.scripted_run() {
+                state = state.merge(&touch);
+            }
+        }
         for button in std::mem::take(&mut self.pad.taps) {
             self.pad.injected.set(button, false);
         }

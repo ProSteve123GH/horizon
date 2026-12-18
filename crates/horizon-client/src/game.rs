@@ -1617,6 +1617,13 @@ struct Game<'a> {
     settings: Settings,
     /// This player's touch layout (`horizon-touch.json`), loaded at client start.
     touch_settings: horizon_client_render::touch::Settings,
+    /// The Android touch controls, made on the first in-game frame or touch
+    /// event from `touch_settings`; the window's touch events feed it.
+    #[cfg(target_os = "android")]
+    touch: Option<horizon_client_render::touch::TouchControls>,
+    /// The surface size `touch` was last laid out for, `[width, height]`.
+    #[cfg(target_os = "android")]
+    touch_size: Option<[u32; 2]>,
     tutorial: tutorial::Tutorial,
     tutorial_toasts: Vec<tutorial::HintToast>,
     /// The `SystemToastId.NARRATOR_TOGGLE` toast, wherever the player is.
@@ -11788,6 +11795,10 @@ impl<'a> Game<'a> {
             touch_settings: horizon_client_render::touch::Settings::load(
                 &Self::touch_settings_path(),
             ),
+            #[cfg(target_os = "android")]
+            touch: None,
+            #[cfg(target_os = "android")]
+            touch_size: None,
             tutorial,
             tutorial_toasts: Vec::new(),
             narrator_toast: None,

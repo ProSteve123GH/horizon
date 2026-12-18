@@ -63,6 +63,9 @@ impl Game<'_> {
         self.draw_debug_overlay(batch, size);
         self.frame_graph
             .draw(self.settings.horizon.overlay, batch, &self.gui.atlas);
+        // The touch controls sit over the HUD, under the pad's own overlays.
+        #[cfg(target_os = "android")]
+        self.draw_touch_controls(batch);
         self.draw_pad_over_hud(batch);
     }
     #[cfg(test)]
