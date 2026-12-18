@@ -80,5 +80,8 @@ jobs:
           key: android-check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             android-check-${{ runner.os }}-
+      # This first milestone uses the feature set the earlier Android fork used: audio on, controllers off.
+      # Android has no libudev for hidapi (which horizon-dualsense reaches through `controllers`), and
+      # controller output is a later milestone.
       - name: Check the game for Android
-        run: cargo check --locked --target aarch64-linux-android -p horizon-game
+        run: cargo check --locked --target aarch64-linux-android -p horizon-game --no-default-features --features audio
