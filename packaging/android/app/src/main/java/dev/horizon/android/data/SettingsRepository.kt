@@ -4,6 +4,30 @@ import android.content.Context
 import java.io.File
 import java.util.Properties
 
+/** The launcher's color theme. */
+enum class ThemePreference(val stored: String, val label: String) {
+    /** Follow the device's dark mode. */
+    SYSTEM("system", "System"),
+
+    /** Always light. */
+    LIGHT("light", "Light"),
+
+    /** Always dark. */
+    DARK("dark", "Dark");
+
+    /** Whether this theme draws dark, given the device's own [systemDark] setting. */
+    fun isDark(systemDark: Boolean): Boolean = when (this) {
+        SYSTEM -> systemDark
+        LIGHT -> false
+        DARK -> true
+    }
+
+    companion object {
+        /** The theme stored as [value], or [SYSTEM] for a missing or unknown one. */
+        fun from(value: String?): ThemePreference = ThemePreference.entries.firstOrNull { it.stored == value } ?: SYSTEM
+    }
+}
+
 /** The launcher's saved settings. */
 data class LauncherSettings(
     /** The name used while no account is signed in. */
@@ -12,6 +36,8 @@ data class LauncherSettings(
     val lastServer: String? = null,
     /** Whether downloads wait for Wi-Fi. */
     val wifiOnly: Boolean = true,
+    /** The launcher's color theme; the game has its own. */
+    val theme: ThemePreference = ThemePreference.SYSTEM,
 ) {
     companion object {
         /** The offline name before the player picks one. */
@@ -20,9 +46,14 @@ data class LauncherSettings(
 }
 
 /**
- * The launcher's settings, kept in `data/settings.properties`.
+ * The launcher's settings, kept in `data/settings.properties` as `key=value` lines.
  *
- * Reads and writes are synchronized, so the UI and background work can share one instance.
+ * The keys are `offlineName` (the name the game shows while no account is signed in),
+ * `lastServer`, `wifiOnly` and `theme` (`system`, `light` or `dark`, see [ThemePreference]).
+ * Missing keys read as [LauncherSettings]' defaults, so an older file keeps working.
+ *
+ * Reads and writes are synchronized, so the UI and background work can share one instance;
+ * the launcher keeps a single one in `AppContainer`.
  */
 class SettingsRepository(context: Context) {
 
@@ -41,6 +72,7 @@ class SettingsRepository(context: Context) {
                 ?: LauncherSettings.DEFAULT_OFFLINE_NAME,
             lastServer = properties.getProperty(KEY_LAST_SERVER)?.takeIf { it.isNotBlank() },
             wifiOnly = properties.getProperty(KEY_WIFI_ONLY)?.toBooleanStrictOrNull() ?: true,
+            theme = ThemePreference.from(properties.getProperty(KEY_THEME)),
         )
     }
 
@@ -52,6 +84,7 @@ class SettingsRepository(context: Context) {
         properties.setProperty(KEY_OFFLINE_NAME, settings.offlineName)
         settings.lastServer?.let { properties.setProperty(KEY_LAST_SERVER, it) }
         properties.setProperty(KEY_WIFI_ONLY, settings.wifiOnly.toString())
+        properties.setProperty(KEY_THEME, settings.theme.stored)
         file.outputStream().use { properties.store(it, null) }
     }
 
@@ -59,5 +92,6 @@ class SettingsRepository(context: Context) {
         const val KEY_OFFLINE_NAME = "offlineName"
         const val KEY_LAST_SERVER = "lastServer"
         const val KEY_WIFI_ONLY = "wifiOnly"
+        const val KEY_THEME = "theme"
     }
 }

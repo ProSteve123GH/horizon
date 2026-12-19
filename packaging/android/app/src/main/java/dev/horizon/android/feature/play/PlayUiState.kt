@@ -1,7 +1,7 @@
-package dev.horizon.android.feature.home
+package dev.horizon.android.feature.play
 
-/** Everything the Home screen draws. */
-data class HomeUiState(
+/** Everything the Play screen draws. */
+data class PlayUiState(
     /** The launcher's own version name, from the APK. */
     val versionName: String,
     /** Whether the Minecraft game files are installed on the device. */

@@ -25,7 +25,7 @@
         android:label="Horizon"
         android:theme="@android:style/Theme.Material.NoActionBar">
 
-        <!-- The launcher window: portrait UI, main process. -->
+        <!-- The launcher window: adaptive UI (bar in portrait, rail in landscape), main process. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"

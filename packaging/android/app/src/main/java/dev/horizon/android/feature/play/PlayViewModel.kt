@@ -1,4 +1,4 @@
-package dev.horizon.android.feature.home
+package dev.horizon.android.feature.play
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -17,19 +17,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Holds the Home screen's state.
+ * Holds the Play screen's state.
  *
  * It takes plain values rather than a Context: the screen reads the package and device
  * information and passes it in through [factory], with the game files as a repository.
  */
-class HomeViewModel(
+class PlayViewModel(
     versionName: String,
     deviceInfo: String,
     private val gameFiles: GameFilesRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        HomeUiState(
+        PlayUiState(
             versionName = versionName,
             // One file check, cheap enough for the main thread.
             gameInstalled = gameFiles.prepared,
@@ -38,7 +38,8 @@ class HomeViewModel(
             deviceInfo = deviceInfo,
         ),
     )
-    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+    /** The game files' state, sizes and device information. */
+    val uiState: StateFlow<PlayUiState> = _uiState.asStateFlow()
 
     private var refreshJob: Job? = null
 
@@ -46,7 +47,7 @@ class HomeViewModel(
         refresh()
     }
 
-    /** Re-reads the installed state and sizes, e.g. when Home comes back after an install. */
+    /** Re-reads the installed state and sizes, e.g. when Play comes back after an install. */
     fun refresh() {
         // One file check, cheap enough for the main thread.
         _uiState.update { it.copy(gameInstalled = gameFiles.prepared) }
@@ -62,13 +63,14 @@ class HomeViewModel(
     }
 
     companion object {
+        /** A factory for [PlayViewModel]; the screen supplies the device values and [gameFiles]. */
         fun factory(
             versionName: String,
             deviceInfo: String,
             gameFiles: GameFilesRepository,
         ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { HomeViewModel(versionName, deviceInfo, gameFiles) }
+                initializer { PlayViewModel(versionName, deviceInfo, gameFiles) }
             }
     }
 }

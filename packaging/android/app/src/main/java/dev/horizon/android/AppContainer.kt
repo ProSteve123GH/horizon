@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModelProvider
 import dev.horizon.android.data.GameFilesRepository
 import dev.horizon.android.data.InstallPaths
+import dev.horizon.android.data.SettingsRepository
 import dev.horizon.android.feature.install.InstallViewModel
 import dev.horizon.android.install.InstallRepository
 
@@ -17,6 +18,12 @@ class AppContainer(context: Context) {
 
     /** The launcher's folders. */
     val paths: InstallPaths = InstallPaths(context)
+
+    /**
+     * The launcher's settings (offline name, theme, ...). One instance for the process: the
+     * MainActivity theme and the Settings screen write the same file.
+     */
+    val settings: SettingsRepository = SettingsRepository(context)
 
     /**
      * The APK's version code. The launcher reads it here because `BuildConfig` is not

@@ -23,9 +23,10 @@ Already in the tree:
 
 This branch adds:
 
-- `.github/workflows/android.yml`: cross-checks the game and the resource preparer for aarch64,
-  builds the entry library, runs `:core`'s JVM tests and assembles a debug APK (artifact
-  `horizon-android-debug-apk`); it also runs the host check and `horizon-client`'s tests.
+- `.github/workflows/android.yml`: cross-checks the game, the resource preparer and the installer
+  library for aarch64, bakes the engine data, builds the entry and installer libraries, runs
+  `:core`'s JVM tests and assembles a debug APK (artifact `horizon-android-debug-apk`); it also
+  runs the host check and `horizon-client`'s tests.
 - `crates/horizon-android`: the NativeActivity `cdylib`. `android_main` reads the launcher's launch
   request (below), falls back to the app's private folder when it is missing or invalid, and runs
   `horizon_game::main_with` on the guest stack (`horizon_game::run_main`).
@@ -43,35 +44,49 @@ This branch adds:
   engine starts once per process, so it cannot resume: `android_main` exits when the game ends.
 - `packaging/android`: the Android launcher, a Jetpack Compose (Material 3) app in three Gradle
   modules: `:app` (the launcher UI and the game's `GameActivity`), `:core` (plain Kotlin/JVM code
-  with JVM tests) and `:designsystem` (the Compose theme). `MainActivity` is the launcher;
+  with JVM tests) and `:designsystem` (the Compose theme). `MainActivity` hosts the launcher;
   `GameActivity`, a `NativeActivity` in the `:game` process, loads `libhorizon_android.so`.
+- The launcher's shell (`HorizonApp.kt`): five destinations in a `NavigationBar` in portrait and a
+  `NavigationRail` in landscape (a rail when the window is wider than tall), with Install under
+  Play and the full log under Library:
+  - Play: the game files' state and Play/Install, the offline account chip (the name the game
+    shows, edited in a sheet) and a "Set up game files" row while they are missing.
+  - Worlds: the `saves/` folders, most recently played first; playing one starts the game with
+    that world (`world` in the launch request), "New world" starts it without, and deleting
+    asks first.
+  - Content: Mods, Resource packs and Shaders tabs, an empty state each until its catalog.
+  - Library: the end of the latest log, the crash reports (opened in a dialog) and the full log
+    in a viewer.
+  - Settings: Appearance (theme), Storage (storage access, folder sizes, game files), About, and
+    Graphics, Performance and Controls marked "In the game".
 - The launcher's folders (`app/src/main/java/dev/horizon/android/data/InstallPaths.kt`, the
   contract the game reads): `filesDir/horizon/26.3` (the prepared bundle, `--resources`),
   `filesDir/minecraft` (the official game files it downloads or imports), `filesDir/engine` (the
   engine data), `filesDir/home` (logs and crash reports) and
   `filesDir/launch/launch-request.json`; the game folder (saves, options, packs) is on external
   app storage when the device has it. These are the fallbacks for the shared folder below.
-- Play writes `launch/launch-request.json` (`game/LaunchRequest.kt`) and starts `GameActivity`.
-  `crates/horizon-android/src/request.rs` reads it (schema 1), checks every path is under the
-  app's folders and deletes it; a missing or invalid request falls back to the default folders.
+- Play and Worlds write `launch/launch-request.json` (`game/LaunchRequest.kt`) and start
+  `GameActivity` (a world's launch adds `world`). `crates/horizon-android/src/request.rs` reads it
+  (schema 1), checks every path is under the app's folders and deletes it; a missing or invalid
+  request falls back to the default folders.
 - The Install screen downloads the official 26.3 client jar, asset index and asset objects from
   Mojang's public endpoints (resumable with HTTP ranges, every file checked against its SHA-1) or
   imports a `.minecraft` folder or ZIP through the Storage Access Framework.
   `horizon_prepare::install` (`crates/horizon-prepare/src/install.rs`) assembles the prepared
-  bundle from those files plus engine data without a JVM; the on-device call to it is not built
-  yet (below).
+  bundle from those files plus engine data without a JVM; the Install screen calls it through
+  `libhorizon_install.so` (`NativeInstall`).
 
 The launcher's player-facing folders move to shared storage when the player grants "All files
-access" (`MANAGE_EXTERNAL_STORAGE`, declared in the manifest): worlds, packs, game files and the
-prepared bundle then live in `/storage/emulated/0/Horizon`, where a file manager or a desktop can
-reach them and an uninstall does not delete them. The launcher never asks for the grant silently:
-Home and Install show a "Storage access" card whose Grant button opens the system settings page,
-and the card reads "Using /storage/emulated/0/Horizon" once it is granted (re-checked when the
-screen resumes). Below Android 11, where the grant does not exist, or without it, everything falls
-back to the app-specific folders above. The launch request always stays in the app's private
-folder, and the folders are chosen when the launcher starts, so a new grant applies from the next
-start; `crates/horizon-android/src/storage.rs` accepts paths in the shared root by cutting the
-app's external path before its `Android` component.
+access" (`MANAGE_EXTERNAL_STORAGE`, declared in the manifest): worlds, packs, game files, logs and
+the prepared bundle then live in `/storage/emulated/0/Horizon`, where a file manager or a desktop
+can reach them and an uninstall does not delete them. The launcher never asks for the grant
+silently: Play, Install and Settings show a "Storage access" card whose Grant button opens the
+system settings page, and the card reads "Using /storage/emulated/0/Horizon" once it is granted
+(re-checked when the screen resumes). Below Android 11, where the grant does not exist, or
+without it, everything falls back to the app-specific folders above. The launch request always
+stays in the app's private folder, and the folders are chosen when the launcher starts, so a new
+grant applies from the next start; `crates/horizon-android/src/storage.rs` accepts paths in the
+shared root by cutting the app's external path before its `Android` component.
 
 ## Build
 
@@ -80,15 +95,16 @@ The NDK's clang is the target's linker, at API 28; CI exports
 
 ```sh
 cargo check --locked --target aarch64-linux-android -p horizon-game --no-default-features --features audio
-cargo build --locked --target aarch64-linux-android -p horizon-android
+cargo build --locked --target aarch64-linux-android -p horizon-android -p horizon-android-install
 cargo check --locked --target aarch64-linux-android -p horizon-prepare
 ```
 
-Then put the library where the Gradle project reads it, run `:core`'s tests and assemble the APK:
+Then put the libraries where the Gradle project reads them, run `:core`'s tests and assemble the APK:
 
 ```sh
 mkdir -p packaging/android/jniLibs/arm64-v8a
 cp target/aarch64-linux-android/debug/libhorizon_android.so packaging/android/jniLibs/arm64-v8a/
+cp target/aarch64-linux-android/debug/libhorizon_install.so packaging/android/jniLibs/arm64-v8a/
 gradle --project-dir packaging/android --no-daemon :core:test assembleDebug
 ```
 
@@ -102,7 +118,7 @@ AGP's debug signing.
 
 The APK is written under `.local/android/gradle-build/outputs/apk/debug/`.
 `.github/workflows/android.yml` does all of this on push and pull request to `android` (and by
-hand), with JDK 17, and uploads `horizon-android-debug-apk`.
+hand), with JDK 17 for the Gradle build, and uploads `horizon-android-debug-apk`.
 
 The desktop commands in [AGENTS.md](../AGENTS.md) are unchanged and still need only the host
 toolchain: the entry point is behind `cfg(target_os = "android")`, and the launch request format
@@ -123,16 +139,13 @@ is the only part that builds elsewhere.
   player's state (flying, swimming, sneaking) (`game/native_hooks/touch_buttons.rs`, part 11a).
 - Touch layout presets: the layout (modes, schemes, custom buttons) is saved in
   `horizon-touch.json` and loaded at start, but the game has no screen to pick a preset or edit it.
-- The installer `.so`: the JNI wrapper around `horizon_prepare::install` that the Install screen's
-  Prepare button will call (it is disabled for now). Until then the launcher downloads or imports
-  the source files but cannot assemble the bundle on the device.
-- The CI engine-data job: the exporters need a JVM, so their output (`engine-data.zip`) must be
-  baked from public Mojang downloads at build time and unpacked into the app's `engine` folder.
+- Content catalogs: the Mods, Resource packs and Shaders tabs are empty states; listing,
+  downloading and installing content comes next.
 - Lifecycle resume without restarting the process: today a resume starts a fresh game, because the
   engine starts once per process (`crates/horizon-android/src/lib.rs`).
 - On-device testing: nothing has run on a device yet.
 
-`horizon-android-old` solved these, and is the reference for how.
+`horizon-android-old` is the reference for the game-side items.
 
 ## Verifying
 

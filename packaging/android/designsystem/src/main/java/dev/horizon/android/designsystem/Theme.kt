@@ -13,6 +13,9 @@ import androidx.compose.ui.platform.LocalContext
  *
  * The device's wallpaper palette is used on Android 12+; below that the Horizon violet
  * schemes in Color.kt stand in.
+ *
+ * @param darkTheme Whether to draw the dark scheme. It defaults to the device's setting;
+ *   the launcher reads its stored theme preference and passes the result in.
  */
 @Composable
 fun HorizonTheme(
