@@ -23,6 +23,20 @@ class GameLayoutTest {
     }
 
     @Test
+    fun objectPathTakesThePrefixFromTheHashItself() {
+        assertEquals(
+            "assets/objects/ff/ff00aabbccddeeff00112233445566778899aabb",
+            GameLayout.objectPath("ff00aabbccddeeff00112233445566778899aabb"),
+        )
+    }
+
+    @Test
+    fun objectPathKeepsAShortHashBelowItsOwnPrefix() {
+        assertEquals("assets/objects/ab/abc", GameLayout.objectPath("abc"))
+        assertEquals("assets/objects/a/a", GameLayout.objectPath("a"))
+    }
+
+    @Test
     fun sha1HexAcceptsFortyLowercaseHexDigits() {
         assertTrue(GameLayout.isSha1Hex("0123456789abcdef0123456789abcdef01234567"))
         assertTrue(GameLayout.isSha1Hex("ffffffffffffffffffffffffffffffffffffffff"))
