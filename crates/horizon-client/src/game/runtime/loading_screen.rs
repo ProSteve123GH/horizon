@@ -2,6 +2,8 @@
 //! takes over (`App`), and the checks a start makes first: missing or damaged prepared files,
 //! an unclean last exit, a fullscreen the window system could not show.
 use super::*;
+#[cfg(target_os = "android")]
+use winit::event::Touch;
 #[path = "loading_screen/app_hook.rs"]
 pub(in crate::game) mod app_hook;
 use app_hook::GameApp;
@@ -80,6 +82,10 @@ pub(super) struct Loading {
     pub(super) ui_at: Option<Instant>,
     pub(super) title_drawn: bool,
     pub(super) menu: startup_menu::StartupMenu,
+    /// The first finger down on the menu, as the pointer events the title
+    /// handles (`touch_as_pointer`).
+    #[cfg(target_os = "android")]
+    pub(super) touch_pointer: window_handler::TouchPointer,
     pub(super) error: Option<Box<dyn std::error::Error>>,
 }
 /// How long the handoff waits for the first title frame before building the
@@ -214,10 +220,42 @@ impl Loading {
         if self.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
+        // Android's window sends touches only: the title menu is driven by
+        // the pointer events they make (`touch_as_pointer`).
+        #[cfg(target_os = "android")]
+        if let WindowEvent::Touch(touch) = &event {
+            let touch = *touch;
+            self.touch_as_pointer(event_loop, id, touch);
+            return;
+        }
+        // A touch's press whose finger will never end must not stay held.
+        #[cfg(target_os = "android")]
+        if matches!(&event, WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. }) {
+            self.touch_pointer_release(event_loop, id);
+        }
         follow_keymap(&mut event);
         if let Err(error) = self.menu_event(event_loop, event) {
             self.error = Some(error);
             event_loop.exit();
+        }
+    }
+    /// A touch, as the pointer events the title menu already handles: the
+    /// first finger moves the cursor to it and presses the left button, its
+    /// moves drag it along, and its end releases it. The events go back
+    /// through `window_event` as they are: safe because none of them is a
+    /// `Touch`, so this never comes back here.
+    #[cfg(target_os = "android")]
+    fn touch_as_pointer(&mut self, event_loop: &ActiveEventLoop, id: WindowId, touch: Touch) {
+        for event in self.touch_pointer.events(touch).into_iter().flatten() {
+            self.window_event(event_loop, id, event);
+        }
+    }
+    /// Releases the left button a touch holds, if it holds one, and forgets
+    /// its finger: the window lost focus, or the gesture was cancelled.
+    #[cfg(target_os = "android")]
+    fn touch_pointer_release(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        if let Some(event) = self.touch_pointer.release() {
+            self.window_event(event_loop, id, event);
         }
     }
     /// The menu bundle arrived: rebuild the loading screen with the real atlas

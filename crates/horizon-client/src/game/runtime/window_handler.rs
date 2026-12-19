@@ -678,18 +678,32 @@ impl ApplicationHandler for Game<'_> {
         self.previous = Instant::now();
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
-        // Touch is not a pointer or a key: while the touch controls are drawn,
-        // they take it, and the rest of the window path has nothing to do with
-        // it. Elsewhere it falls through, as on any other platform.
+        // Touch is not a pointer or a key: the touch controls take it while
+        // they are drawn. Everywhere else (menus, screens, prompts) it is
+        // turned into the pointer events the screens already handle, since
+        // Android's window sends no mouse.
         #[cfg(target_os = "android")]
-        if let WindowEvent::Touch(touch) = &event
-            && self.touch_controls_drawn()
-        {
-            if !self.scripted_run() && !self.unclaimed_window {
-                let touch = *touch;
-                self.with_user_input(true, |game| game.touch_window_event(touch));
+        if let WindowEvent::Touch(touch) = &event {
+            let touch = *touch;
+            if self.touch_controls_drawn() {
+                if !self.scripted_run() && !self.unclaimed_window {
+                    self.with_user_input(true, |game| game.touch_window_event(touch));
+                }
+                // The controls don't follow the pointer: a press a menu still
+                // held when they came up is let go when its finger ends.
+                if matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled) {
+                    self.touch_pointer_release(event_loop, id);
+                }
+            } else {
+                self.touch_as_pointer(event_loop, id, touch);
             }
             return;
+        }
+        // A touch's press whose finger will never end (a lost focus, a
+        // cancelled gesture) must not leave the UI thinking the button is held.
+        #[cfg(target_os = "android")]
+        if matches!(&event, WindowEvent::Focused(false) | WindowEvent::CursorLeft { .. }) {
+            self.touch_pointer_release(event_loop, id);
         }
         let key = if self.window.as_ref().is_some_and(|w| w.id() == id)
             && !self.scripted_run()
@@ -949,6 +963,27 @@ impl Game<'_> {
         }
     }
 
+    /// A touch outside the touch controls, as the pointer events the screens
+    /// already handle: the first finger moves the cursor to it and presses
+    /// the left button, its moves drag it along, and its end releases it.
+    /// `TouchPointer` drops a second finger meanwhile.
+    ///
+    /// The events go back through `window_event` as they are: safe because
+    /// none of them is a `Touch`, so this never comes back here.
+    fn touch_as_pointer(&mut self, event_loop: &ActiveEventLoop, id: WindowId, touch: Touch) {
+        for event in self.touch_pointer.events(touch).into_iter().flatten() {
+            self.window_event(event_loop, id, event);
+        }
+    }
+
+    /// Releases the left button a touch holds, if it holds one, and forgets
+    /// its finger: the window lost focus, or the gesture was cancelled.
+    fn touch_pointer_release(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        if let Some(event) = self.touch_pointer.release() {
+            self.window_event(event_loop, id, event);
+        }
+    }
+
     /// Draws the touch controls over the in-game HUD.
     pub(super) fn draw_touch_controls(&mut self, batch: &mut horizon_client::hud::HudBatch) {
         if !self.touch_controls_drawn() {
@@ -958,6 +993,66 @@ impl Game<'_> {
         if let Some(controls) = &self.touch {
             controls.draw(batch, &self.gui.atlas);
         }
+    }
+}
+
+/// The first finger down on a menu, as the pointer events the screens
+/// handle: its left button stays pressed until it ends, and a second finger
+/// is ignored meanwhile, so a pinch or a stray palm touch cannot click.
+#[cfg(target_os = "android")]
+#[derive(Default)]
+pub(super) struct TouchPointer {
+    /// The first finger's id, while it is down.
+    id: Option<u64>,
+    /// Whether it left the left button pressed: a release is owed.
+    pressed: bool,
+}
+
+#[cfg(target_os = "android")]
+impl TouchPointer {
+    /// The pointer events `touch` means, at most two: a move to where it is,
+    /// then the left button's press on the first finger's start; a move
+    /// while it is down; its release when it ends or is cancelled. A second
+    /// finger makes none.
+    pub(super) fn events(&mut self, touch: Touch) -> [Option<WindowEvent>; 2] {
+        let moved = WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: touch.location,
+        };
+        match touch.phase {
+            TouchPhase::Started if self.id.is_none() => {
+                self.id = Some(touch.id);
+                self.pressed = true;
+                [
+                    Some(moved),
+                    Some(WindowEvent::MouseInput {
+                        device_id: DeviceId::dummy(),
+                        state: ElementState::Pressed,
+                        button: MouseButton::Left,
+                    }),
+                ]
+            }
+            TouchPhase::Moved if self.id == Some(touch.id) => [Some(moved), None],
+            TouchPhase::Ended | TouchPhase::Cancelled if self.id == Some(touch.id) => {
+                [self.release(), None]
+            }
+            _ => [None, None],
+        }
+    }
+
+    /// The left button's release if a touch holds it, and forgets the finger
+    /// either way: its end may never come (a lost focus, a cancelled
+    /// gesture).
+    pub(super) fn release(&mut self) -> Option<WindowEvent> {
+        self.id = None;
+        if !std::mem::take(&mut self.pressed) {
+            return None;
+        }
+        Some(WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Left,
+        })
     }
 }
 

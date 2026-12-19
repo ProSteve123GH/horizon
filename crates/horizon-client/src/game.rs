@@ -1624,6 +1624,10 @@ struct Game<'a> {
     /// The surface size `touch` was last laid out for, `[width, height]`.
     #[cfg(target_os = "android")]
     touch_size: Option<[u32; 2]>,
+    /// The first finger down outside the touch controls, as the pointer
+    /// events the screens handle (`window_handler::TouchPointer`).
+    #[cfg(target_os = "android")]
+    touch_pointer: window_handler::TouchPointer,
     tutorial: tutorial::Tutorial,
     tutorial_toasts: Vec<tutorial::HintToast>,
     /// The `SystemToastId.NARRATOR_TOGGLE` toast, wherever the player is.
@@ -11799,6 +11803,8 @@ impl<'a> Game<'a> {
             touch: None,
             #[cfg(target_os = "android")]
             touch_size: None,
+            #[cfg(target_os = "android")]
+            touch_pointer: Default::default(),
             tutorial,
             tutorial_toasts: Vec::new(),
             narrator_toast: None,
