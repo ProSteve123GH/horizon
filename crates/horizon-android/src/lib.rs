@@ -2,6 +2,7 @@
 //! the launcher writes for it ([`LaunchRequest`]).
 
 mod request;
+mod storage;
 
 pub use request::{LaunchRequest, SCHEMA};
 

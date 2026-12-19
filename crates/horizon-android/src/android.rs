@@ -25,9 +25,15 @@ pub fn android_main(app: AndroidApp) {
         .unwrap_or_else(|| PathBuf::from("/data/local/tmp/horizon"));
     let request_path = data.join("launch").join("launch-request.json");
     let external_files_dir = app.external_data_path();
+    // The request may name the player's Horizon folder on shared storage
+    // (`/storage/emulated/0/Horizon`), which "All files access" makes writable.
+    let shared_storage = crate::storage::shared_storage_root(external_files_dir.as_deref());
     let mut roots: Vec<&Path> = vec![data.as_path()];
     if let Some(external) = &external_files_dir {
         roots.push(external.as_path());
+    }
+    if let Some(shared) = &shared_storage {
+        roots.push(shared.as_path());
     }
     let args = match LaunchRequest::read(&request_path) {
         Ok(request) => match request.validate(&roots) {

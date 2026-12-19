@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -35,13 +37,13 @@ fun HorizonApp() {
             NavigationBar {
                 NavigationBarItem(
                     selected = currentRoute == HOME,
-                    onClick = { navController.navigate(HOME) { launchSingleTop = true } },
+                    onClick = { navController.navigateToTab(HOME) },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                     label = { Text("Home") },
                 )
                 NavigationBarItem(
                     selected = currentRoute == INSTALL,
-                    onClick = { navController.navigate(INSTALL) { launchSingleTop = true } },
+                    onClick = { navController.navigateToTab(INSTALL) },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                     label = { Text("Install") },
                 )
@@ -60,5 +62,17 @@ fun HorizonApp() {
             }
             composable(INSTALL) { InstallScreen() }
         }
+    }
+}
+
+/**
+ * Moves to a tab: the back stack holds one copy of each screen, and returning to a tab restores
+ * its saved state instead of piling another copy on the stack.
+ */
+private fun NavHostController.navigateToTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
     }
 }

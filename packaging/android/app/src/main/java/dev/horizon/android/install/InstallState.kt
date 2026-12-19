@@ -14,8 +14,8 @@ sealed interface InstallState {
     /** The installer library is assembling the resources bundle; [fraction] is 0..1. */
     data class Preparing(val fraction: Float, val message: String) : InstallState
 
-    /** The last run finished; [bytes] is what `source` holds now. */
-    data class Done(val bytes: Long) : InstallState
+    /** The last run finished; [bytes] is the size of [what], the folder it changed. */
+    data class Done(val bytes: Long, val what: String) : InstallState
 
     /** The last run failed; [message] says why. */
     data class Failed(val message: String) : InstallState

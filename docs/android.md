@@ -50,7 +50,7 @@ This branch adds:
   `filesDir/minecraft` (the official game files it downloads or imports), `filesDir/engine` (the
   engine data), `filesDir/home` (logs and crash reports) and
   `filesDir/launch/launch-request.json`; the game folder (saves, options, packs) is on external
-  app storage when the device has it.
+  app storage when the device has it. These are the fallbacks for the shared folder below.
 - Play writes `launch/launch-request.json` (`game/LaunchRequest.kt`) and starts `GameActivity`.
   `crates/horizon-android/src/request.rs` reads it (schema 1), checks every path is under the
   app's folders and deletes it; a missing or invalid request falls back to the default folders.
@@ -60,6 +60,18 @@ This branch adds:
   `horizon_prepare::install` (`crates/horizon-prepare/src/install.rs`) assembles the prepared
   bundle from those files plus engine data without a JVM; the on-device call to it is not built
   yet (below).
+
+The launcher's player-facing folders move to shared storage when the player grants "All files
+access" (`MANAGE_EXTERNAL_STORAGE`, declared in the manifest): worlds, packs, game files and the
+prepared bundle then live in `/storage/emulated/0/Horizon`, where a file manager or a desktop can
+reach them and an uninstall does not delete them. The launcher never asks for the grant silently:
+Home and Install show a "Storage access" card whose Grant button opens the system settings page,
+and the card reads "Using /storage/emulated/0/Horizon" once it is granted (re-checked when the
+screen resumes). Below Android 11, where the grant does not exist, or without it, everything falls
+back to the app-specific folders above. The launch request always stays in the app's private
+folder, and the folders are chosen when the launcher starts, so a new grant applies from the next
+start; `crates/horizon-android/src/storage.rs` accepts paths in the shared root by cutting the
+app's external path before its `Android` component.
 
 ## Build
 

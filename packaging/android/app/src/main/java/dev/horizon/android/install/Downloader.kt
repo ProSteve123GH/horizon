@@ -76,7 +76,9 @@ class Downloader {
         try {
             val code = connection.responseCode
             if (code == HTTP_RANGE_NOT_SATISFIABLE && existing > 0L) {
-                // The part is beyond what the server has: drop it and start over on the retry.
+                // Nothing is past the part: it is complete when its size and SHA-1 check out,
+                // and download() then moves it into place; otherwise start over on the retry.
+                if (verified(part, sha1, expectedSize)) return
                 part.delete()
                 throw IOException("HTTP $code for $url")
             }

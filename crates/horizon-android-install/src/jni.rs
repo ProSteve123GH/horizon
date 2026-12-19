@@ -68,10 +68,12 @@ pub extern "system" fn Java_dev_horizon_android_install_NativeInstall_prepare<'l
         Ok(request) => request,
         Err(error) => return reply(&mut env, &error_json(&error)),
     };
+    // Clear a cancel left from an earlier install before claiming the slot: a cancel arriving
+    // after this point (even while this install is starting) is seen and stops it.
+    CANCELLED.store(false, Ordering::SeqCst);
     if RUNNING.swap(true, Ordering::SeqCst) {
         return reply(&mut env, &error_json("Another install is already running"));
     }
-    CANCELLED.store(false, Ordering::SeqCst);
     let options = InstallOptions {
         root: request.root,
         minecraft_dir: request.minecraft_dir,

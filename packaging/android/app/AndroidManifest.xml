@@ -7,6 +7,14 @@
     <!-- Multiplayer and the built-in server talk over the network. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- "All files access", for the player's chosen Horizon folder on shared storage
+         (/storage/emulated/0/Horizon): worlds, packs and game files other apps can reach.
+         The player grants it on a system settings page the launcher opens; it is never
+         requested silently. Without it the launcher uses its app-specific folders. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="36" />
+
     <!-- GLES 3.0 is the guaranteed renderer; Vulkan is used when the device offers it.
          Neither is required at install time: the game checks support at runtime. -->
     <uses-feature android:glEsVersion="0x00030000" android:required="false" />

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.horizon.android.designsystem.StorageAccessCard
 import dev.horizon.android.install.InstallState
 
 /** The Install screen's body: folders, the running download or import, and the actions. */
@@ -26,6 +27,9 @@ import dev.horizon.android.install.InstallState
 internal fun InstallContent(
     uiState: InstallUiState,
     installState: InstallState,
+    storageAccess: Boolean,
+    storagePath: String,
+    onGrantStorageAccess: () -> Unit,
     onRefresh: () -> Unit,
     onDownload: () -> Unit,
     onImportFolder: () -> Unit,
@@ -64,6 +68,13 @@ internal fun InstallContent(
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
+
+        StorageAccessCard(
+            granted = storageAccess,
+            path = storagePath,
+            onGrant = onGrantStorageAccess,
+        )
         Spacer(Modifier.height(16.dp))
 
         OutlinedButton(
@@ -122,7 +133,7 @@ internal fun InstallContent(
         Spacer(Modifier.height(12.dp))
         Button(
             onClick = onOpenGame,
-            enabled = uiState.prepared,
+            enabled = uiState.prepared && !busy,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(56.dp),

@@ -71,7 +71,10 @@ class InstallViewModel(
         refreshEntries()
         viewModelScope.launch {
             install.state.collect { state ->
-                if (state is InstallState.Done || state is InstallState.Failed) refreshEntries()
+                // Idle too: a cancelled run may have left partial files behind.
+                if (state is InstallState.Done || state is InstallState.Failed || state is InstallState.Idle) {
+                    refreshEntries()
+                }
             }
         }
     }

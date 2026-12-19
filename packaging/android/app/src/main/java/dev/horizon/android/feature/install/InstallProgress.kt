@@ -26,7 +26,7 @@ internal fun InstallProgress(state: InstallState, onCancel: () -> Unit) {
         is InstallState.Downloading -> RunningCard("Downloading", state.fraction, state.message, onCancel)
         is InstallState.Importing -> RunningCard("Importing", state.fraction, state.message, onCancel)
         is InstallState.Preparing -> RunningCard("Preparing", state.fraction, state.message, onCancel)
-        is InstallState.Done -> ResultCard("Game files ready", "${formatMiB(state.bytes)} in the source folder")
+        is InstallState.Done -> ResultCard("Ready", "${formatMiB(state.bytes)} in ${state.what}")
         is InstallState.Failed -> ResultCard("Install failed", state.message, error = true)
     }
 }

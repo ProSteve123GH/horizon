@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.horizon.android.data.GameFilesRepository
 import dev.horizon.android.data.formatMiB
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,6 +40,8 @@ class HomeViewModel(
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private var refreshJob: Job? = null
+
     init {
         refresh()
     }
@@ -47,8 +50,10 @@ class HomeViewModel(
     fun refresh() {
         // One file check, cheap enough for the main thread.
         _uiState.update { it.copy(gameInstalled = gameFiles.prepared) }
-        // The sizes walk whole folders, so they are read off the main thread.
-        viewModelScope.launch {
+        // The sizes walk whole folders, so they are read off the main thread; a slower older
+        // read must not overwrite a newer one.
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
             val (source, bundle) = withContext(Dispatchers.IO) {
                 formatMiB(gameFiles.sourceBytes) to formatMiB(gameFiles.bundleBytes)
             }
